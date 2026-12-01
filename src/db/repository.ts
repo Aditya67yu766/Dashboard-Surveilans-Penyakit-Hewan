@@ -1,0 +1,291 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { eq, sql } from "drizzle-orm";
+import { db } from "./index";
+import { caseCalculations, investigations, investigationTables, reportLinks } from "./schema";
+import {
+  getEpidemiology,
+  getSpeciesCalculations,
+  getTotals,
+  type FieldValue,
+  type FormRow,
+  type Investigation,
+} from "@/lib/investigations";
+
+type InvestigationRow = typeof investigations.$inferSelect;
+type TableRow = typeof investigationTables.$inferSelect;
+type ReportLinkRow = typeof reportLinks.$inferSelect;
+
+const STATUSES = new Set(["draft", "validated", "archived"]);
+
+export class RepositoryError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number,
+  ) {
+    super(message);
+    this.name = "RepositoryError";
+  }
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export function isUuid(value: string): boolean {
+  return UUID_RE.test(value);
+}
+
+function toIso(value: Date | null | undefined): string | undefined {
+  return value ? new Date(value).toISOString() : undefined;
+}
+
+function numeric(value: number | null | undefined): string | null {
+  if (value === null || value === undefined || !Number.isFinite(value)) return null;
+  return value.toFixed(4);
+}
+
+type ShareInfo = Pick<Investigation, "shareToken" | "shareExpiresAt" | "shareRevoked" | "viewCount" | "shareLastViewedAt">;
+
+function shareFrom(links: ReportLinkRow[]): ShareInfo {
+  const sorted = [...links].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  const now = Date.now();
+  const active = sorted.find((link) => !link.isRevoked && link.expiresAt.getTime() > now);
+  const chosen = active ?? sorted[0];
+  if (!chosen) {
+    return { shareToken: undefined, shareExpiresAt: undefined, shareRevoked: true, viewCount: 0, shareLastViewedAt: undefined };
+  }
+  return {
+    shareToken: chosen.token,
+    shareExpiresAt: toIso(chosen.expiresAt),
+    shareRevoked: !active,
+    viewCount: chosen.viewCount,
+    shareLastViewedAt: toIso(chosen.lastViewedAt),
+  };
+}
+
+function rowToInvestigation(row: InvestigationRow, tables: Record<string, FormRow[]>, share: ShareInfo): Investigation {
+  return {
+    id: row.id,
+    nomorFormulir: row.formNumber,
+    status: (STATUSES.has(row.status) ? row.status : "draft") as Investigation["status"],
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    validatedAt: toIso(row.validatedAt),
+    fields: (row.fields ?? {}) as Record<string, FieldValue>,
+    tables,
+    ...share,
+  };
+}
+
+function groupTables(rows: TableRow[]): Map<string, Record<string, FormRow[]>> {
+  const byInvestigation = new Map<string, Record<string, FormRow[]>>();
+  for (const row of rows) {
+    const existing = byInvestigation.get(row.investigationId) ?? {};
+    existing[row.tableKey] = (row.rows as FormRow[]) ?? [];
+    byInvestigation.set(row.investigationId, existing);
+  }
+  return byInvestigation;
+}
+
+export async function listInvestigations(): Promise<Investigation[]> {
+  const [investigationRows, tableRows, linkRows] = await Promise.all([
+    db.select().from(investigations).orderBy(sql`${investigations.updatedAt} desc`),
+    db.select().from(investigationTables),
+    db.select().from(reportLinks),
+  ]);
+  const tablesByInvestigation = groupTables(tableRows);
+  const linksByInvestigation = new Map<string, ReportLinkRow[]>();
+  for (const link of linkRows) {
+    const existing = linksByInvestigation.get(link.investigationId) ?? [];
+    existing.push(link);
+    linksByInvestigation.set(link.investigationId, existing);
+  }
+  return investigationRows.map((row) =>
+    rowToInvestigation(row, tablesByInvestigation.get(row.id) ?? {}, shareFrom(linksByInvestigation.get(row.id) ?? [])),
+  );
+}
+
+export async function getInvestigation(id: string): Promise<Investigation | null> {
+  if (!isUuid(id)) return null;
+  const [row] = await db.select().from(investigations).where(eq(investigations.id, id)).limit(1);
+  if (!row) return null;
+  const [tableRows, links] = await Promise.all([
+    db.select().from(investigationTables).where(eq(investigationTables.investigationId, id)),
+    db.select().from(reportLinks).where(eq(reportLinks.investigationId, id)),
+  ]);
+  const tables: Record<string, FormRow[]> = {};
+  for (const tableRow of tableRows) tables[tableRow.tableKey] = (tableRow.rows as FormRow[]) ?? [];
+  return rowToInvestigation(row, tables, shareFrom(links));
+}
+
+export type UpsertInvestigationInput = {
+  id?: string;
+  nomorFormulir: string;
+  status: string;
+  fields: Record<string, FieldValue>;
+  tables: Record<string, FormRow[]>;
+  validatedAt?: string | null;
+  createdAt?: string | null;
+};
+
+function assertValidInput(input: UpsertInvestigationInput): asserts input is UpsertInvestigationInput & { status: Investigation["status"] } {
+  if (!input || typeof input !== "object") throw new RepositoryError("Body tidak valid.", 400);
+  if (typeof input.nomorFormulir !== "string" || input.nomorFormulir.trim() === "") {
+    throw new RepositoryError("nomorFormulir wajib diisi.", 400);
+  }
+  if (input.nomorFormulir.length > 32) throw new RepositoryError("nomorFormulir maksimal 32 karakter.", 400);
+  if (typeof input.status !== "string" || !STATUSES.has(input.status)) {
+    throw new RepositoryError("status harus draft, validated, atau archived.", 400);
+  }
+  if (!input.fields || typeof input.fields !== "object" || Array.isArray(input.fields)) {
+    throw new RepositoryError("fields harus berupa objek.", 400);
+  }
+  if (!input.tables || typeof input.tables !== "object" || Array.isArray(input.tables)) {
+    throw new RepositoryError("tables harus berupa objek.", 400);
+  }
+  for (const [key, rows] of Object.entries(input.tables)) {
+    if (!Array.isArray(rows)) throw new RepositoryError(`tables.${key} harus berupa array baris.`, 400);
+  }
+  if (input.id !== undefined && !isUuid(input.id)) throw new RepositoryError("id harus berupa UUID.", 400);
+}
+
+function parseDate(value: string | null | undefined, label: string): Date | null {
+  if (value === null || value === undefined || value === "") return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) throw new RepositoryError(`${label} tidak valid.`, 400);
+  return date;
+}
+
+async function recomputeCaseCalculations(investigation: Investigation): Promise<void> {
+  const totals = getTotals(investigation);
+  const epidemiology = getEpidemiology(investigation);
+  const values = {
+    morbidityPct: numeric(totals.morbidity),
+    mortalityPct: numeric(totals.mortality),
+    cfrPct: numeric(totals.cfr),
+    perSpeciesJson: getSpeciesCalculations(investigation),
+    r0Estimate: numeric(epidemiology.r0),
+    sirDataJson: epidemiology.sir,
+    peakInfected: epidemiology.peak,
+    peakDateEstimate: null,
+    calculatedAt: new Date(),
+  };
+  await db
+    .insert(caseCalculations)
+    .values({ investigationId: investigation.id, ...values })
+    .onConflictDoUpdate({ target: caseCalculations.investigationId, set: values });
+}
+
+export async function upsertInvestigation(input: UpsertInvestigationInput, idOverride?: string): Promise<Investigation> {
+  assertValidInput(input);
+  const id = idOverride ?? input.id ?? randomUUID();
+  if (!isUuid(id)) throw new RepositoryError("id harus berupa UUID.", 400);
+
+  const now = new Date();
+  const validatedAt = parseDate(input.validatedAt, "validatedAt");
+  const createdAt = parseDate(input.createdAt, "createdAt") ?? now;
+
+  try {
+    await db
+      .insert(investigations)
+      .values({
+        id,
+        formNumber: input.nomorFormulir.trim(),
+        status: input.status,
+        fields: input.fields,
+        createdAt,
+        updatedAt: now,
+        validatedAt,
+      })
+      .onConflictDoUpdate({
+        target: investigations.id,
+        set: {
+          formNumber: input.nomorFormulir.trim(),
+          status: input.status,
+          fields: input.fields,
+          updatedAt: now,
+          validatedAt,
+        },
+      });
+  } catch (error) {
+    if (isUniqueViolation(error)) throw new RepositoryError("nomorFormulir sudah digunakan investigasi lain.", 409);
+    throw error;
+  }
+
+  // Ganti baris tabel: upsert baris baru, lalu hapus kunci tabel yang tidak lagi ada.
+  const tableEntries = Object.entries(input.tables);
+  if (tableEntries.length > 0) {
+    await db
+      .insert(investigationTables)
+      .values(tableEntries.map(([tableKey, rows]) => ({ investigationId: id, tableKey, rows })))
+      .onConflictDoUpdate({
+        target: [investigationTables.investigationId, investigationTables.tableKey],
+        set: { rows: sql`excluded.rows` },
+      });
+  }
+  const keys = tableEntries.map(([tableKey]) => tableKey);
+  if (keys.length > 0) {
+    await db.execute(sql`
+      delete from investigation_tables
+      where investigation_id = ${id}
+        and table_key not in (${sql.join(keys.map((key) => sql`${key}`), sql`, `)})
+    `);
+  } else {
+    await db.delete(investigationTables).where(eq(investigationTables.investigationId, id));
+  }
+
+  const saved = await getInvestigation(id);
+  if (!saved) throw new RepositoryError("Gagal memuat ulang investigasi.", 500);
+  await recomputeCaseCalculations(saved);
+  return (await getInvestigation(id)) ?? saved;
+}
+
+export async function deleteInvestigation(id: string): Promise<boolean> {
+  if (!isUuid(id)) return false;
+  const result = await db.delete(investigations).where(eq(investigations.id, id)).returning({ id: investigations.id });
+  return result.length > 0;
+}
+
+export async function createReportLink(investigationId: string): Promise<Investigation> {
+  if (!isUuid(investigationId)) throw new RepositoryError("Investigasi tidak ditemukan.", 404);
+  const investigation = await getInvestigation(investigationId);
+  if (!investigation) throw new RepositoryError("Investigasi tidak ditemukan.", 404);
+  if (investigation.status !== "validated") {
+    throw new RepositoryError("Link laporan hanya dapat dibuat setelah laporan tervalidasi.", 409);
+  }
+  const token = randomBytes(24).toString("base64url").slice(0, 32);
+  await db.insert(reportLinks).values({
+    investigationId,
+    token,
+    expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+  });
+  const updated = await getInvestigation(investigationId);
+  if (!updated) throw new RepositoryError("Investigasi tidak ditemukan.", 404);
+  return updated;
+}
+
+export async function revokeReportLinks(investigationId: string): Promise<Investigation> {
+  if (!isUuid(investigationId)) throw new RepositoryError("Investigasi tidak ditemukan.", 404);
+  const investigation = await getInvestigation(investigationId);
+  if (!investigation) throw new RepositoryError("Investigasi tidak ditemukan.", 404);
+  await db.update(reportLinks).set({ isRevoked: true }).where(eq(reportLinks.investigationId, investigationId));
+  const updated = await getInvestigation(investigationId);
+  if (!updated) throw new RepositoryError("Investigasi tidak ditemukan.", 404);
+  return updated;
+}
+
+export async function getPublicReport(token: string): Promise<Investigation | null> {
+  const [link] = await db.select().from(reportLinks).where(eq(reportLinks.token, token)).limit(1);
+  if (!link || link.isRevoked || link.expiresAt.getTime() <= Date.now()) return null;
+  const investigation = await getInvestigation(link.investigationId);
+  if (!investigation || investigation.status !== "validated") return null;
+  await db
+    .update(reportLinks)
+    .set({ viewCount: sql`${reportLinks.viewCount} + 1`, lastViewedAt: new Date() })
+    .where(eq(reportLinks.id, link.id));
+  // Sertakan view count terbaru.
+  const [updatedLink] = await db.select().from(reportLinks).where(eq(reportLinks.id, link.id)).limit(1);
+  const share = shareFrom([updatedLink ?? link]);
+  return { ...investigation, ...share };
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && (error as { code?: string }).code === "23505";
+}

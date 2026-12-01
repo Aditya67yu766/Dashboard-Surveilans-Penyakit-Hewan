@@ -1,0 +1,114 @@
+"use client";
+
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { Activity, FileDown, ShieldAlert } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { apiGetPublicReport } from "@/lib/api";
+import { generateRecommendations, getEpidemiology, type Investigation } from "@/lib/investigations";
+import { RecommendationLists } from "@/components/recommendation-lists";
+
+export default function PublicReportPage() {
+  const params = useParams<{ token: string }>();
+  const requestedToken = useRef("");
+  const [investigation, setInvestigation] = useState<Investigation | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const token = params.token;
+    if (!token || requestedToken.current === token) return;
+    requestedToken.current = token;
+    let active = true;
+    setLoading(true);
+    apiGetPublicReport(token)
+      .then((report) => {
+        if (active) setInvestigation(report);
+      })
+      .catch(() => {
+        if (active) setInvestigation(null);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [params.token]);
+
+  if (loading) return <div className="report-page"><div className="chart-empty">Memeriksa akses laporan...</div></div>;
+  if (!investigation) {
+    return (
+      <div className="report-page">
+        <div className="report-top"><div className="report-brand"><span className="brand-mark"><Activity size={18} /></span> BALAI VETERINER LAMPUNG</div></div>
+        <div className="empty-state panel">
+          <div className="empty-state-icon"><ShieldAlert size={18} /></div>
+          <h3>Laporan tidak tersedia</h3>
+          <p>Link tidak valid, sudah kedaluwarsa, atau aksesnya telah dicabut.</p>
+          <Link href="/" className="button button-secondary button-small">Kembali</Link>
+        </div>
+      </div>
+    );
+  }
+
+  const f = investigation.fields;
+  const totals = getEpidemiology(investigation);
+  const recommendations = generateRecommendations(investigation);
+  const location = [f.desa, f.kecamatan, f.kabupaten, f.provinsi].filter(Boolean).join(", ");
+  const fieldValue = (key: string) => {
+    const value = f[key];
+    return Array.isArray(value) ? value.join(", ") : value === true ? "Ya" : value === false || value === undefined || value === "" ? "—" : String(value);
+  };
+
+  return (
+    <div className="report-page">
+      <div className="report-top print-hide">
+        <div className="report-brand"><span className="brand-mark"><Activity size={18} /></span> BALAI VETERINER LAMPUNG</div>
+        <button className="button button-primary" onClick={() => window.print()}><FileDown size={14} /> Cetak / simpan PDF</button>
+      </div>
+      <article className="report-paper">
+        <div className="report-cover">
+          <div className="brand-mark"><Activity size={21} /></div>
+          <div className="eyebrow">Laporan investigasi penyakit hewan</div>
+          <h2>{String(f.diagnosis_kerja || f.penyakit_dicurigai_awal || "Investigasi penyakit hewan")}</h2>
+          <p style={{ marginBottom: 0 }}>{investigation.nomorFormulir} · Status tervalidasi</p>
+          <div className="report-meta">
+            <div><span>Lokasi</span><strong>{location || "—"}</strong></div>
+            <div><span>Pemilik peternakan</span><strong>{fieldValue("pemilik_nama")}</strong></div>
+            <div><span>Tanggal investigasi</span><strong>{fieldValue("tgl_investigasi_mulai")}</strong></div>
+            <div><span>Status kasus</span><strong>{fieldValue("status_kasus")}</strong></div>
+            <div><span>Ketua tim</span><strong>{fieldValue("ketua_tim_nama")}</strong></div>
+            <div><span>Jumlah hewan sakit</span><strong>{totals.sick.toLocaleString("id-ID")}</strong></div>
+          </div>
+        </div>
+
+        <h3>1. Ringkasan eksekutif</h3>
+        <p>Investigasi {fieldValue("jenis_investigasi")} dilakukan di {location || "lokasi yang belum dicantumkan"} dengan diagnosis kerja {fieldValue("diagnosis_kerja")}. Status kasus: {fieldValue("status_kasus")}. Tercatat {totals.population.toLocaleString("id-ID")} hewan berisiko, {totals.sick.toLocaleString("id-ID")} sakit, dan {totals.dead.toLocaleString("id-ID")} mati.</p>
+        <div className="calculation-grid">
+          <div className="calculation-card"><span>Morbiditas</span><strong>{totals.morbidity.toFixed(2)}%</strong></div>
+          <div className="calculation-card"><span>Mortalitas</span><strong>{totals.mortality.toFixed(2)}%</strong></div>
+          <div className="calculation-card"><span>CFR</span><strong>{totals.cfr.toFixed(2)}%</strong></div>
+          <div className="calculation-card"><span>Estimasi R₀*</span><strong>{totals.r0 === null ? "—" : totals.r0.toFixed(2)}</strong></div>
+        </div>
+
+        <h3>2. Identitas & lokasi</h3>
+        <p>Pelapor: {fieldValue("nama_pelapor")} ({fieldValue("kontak_pelapor")}). Pemilik: {fieldValue("pemilik_nama")} ({fieldValue("pemilik_kontak")}). Lokasi investigasi: {location}. Tipe lokasi: {fieldValue("tipe_lokasi")}.</p>
+        <h3>3. Populasi & distribusi kasus</h3>
+        <div className="data-table-wrap"><table className="data-table"><thead><tr><th>Spesies</th><th>Berisiko</th><th>Sakit</th><th>Mati</th><th>Dipotong</th><th>Sehat</th></tr></thead><tbody>
+          {(investigation.tables.populasi ?? []).map((row, index) => <tr key={index}><td>{row.spesies_lain || row.spesies || "—"}</td><td>{row.populasi_berisiko || "0"}</td><td>{row.jml_sakit || "0"}</td><td>{row.jml_mati || "0"}</td><td>{row.jml_dipotong_paksa || "0"}</td><td>{row.jml_sehat_saat_ini || "0"}</td></tr>)}
+        </tbody></table></div>
+        <h3>4. Kronologi, klinis & epidemiologi</h3>
+        <p>Hewan pertama sakit: {fieldValue("tgl_hewan_pertama_sakit")}. Pola penyebaran: {fieldValue("pola_penyebaran")}. Tanda klinis: {fieldValue("tanda_klinis")}. Faktor risiko: {fieldValue("faktor_risiko")}. Dugaan sumber penularan: {fieldValue("dugaan_sumber_penularan")}.</p>
+        <h3>5. Diagnosis & laboratorium</h3>
+        <p>Diagnosis kerja: {fieldValue("diagnosis_kerja")}. Diagnosis banding: {fieldValue("diagnosis_banding")}. Definisi kasus: {fieldValue("definisi_kasus")}. Ringkasan hasil laboratorium: {fieldValue("hasil_lab")}.</p>
+        <h3>6. Zoonosis & kesehatan masyarakat</h3>
+        <p>Jumlah orang kontak: {fieldValue("zoonosis_kontak_orang")}. Orang bergejala: {fieldValue("zoonosis_orang_bergejala")}. Tindak lanjut: {fieldValue("zoonosis_tindak_lanjut")}.</p>
+        <h3>7. Tindakan & rekomendasi otomatis</h3>
+        <p>Tindakan yang dilakukan: {fieldValue("tindakan")}.</p>
+        <RecommendationLists recommendations={recommendations} />
+        <h3>8. Pengesahan</h3>
+        <p>Laporan divalidasi pada {investigation.validatedAt ? new Intl.DateTimeFormat("id-ID", { dateStyle: "long" }).format(new Date(investigation.validatedAt)) : "—"}. Ketua tim: {fieldValue("ketua_tim_nama")} · {fieldValue("ketua_tim_jabatan")} · {fieldValue("ketua_tim_instansi")}.</p>
+        <p className="field-hint">*Estimasi R₀ dan simulasi epidemiologi bersifat ilustratif, bergantung pada parameter input, dan bukan pengganti konfirmasi diagnostik maupun penilaian epidemiolog.</p>
+      </article>
+    </div>
+  );
+}

@@ -8,6 +8,7 @@ export default auth((request) => {
   const mustChangePassword = session?.user.mustChangePassword ?? false;
 
   if (pathname.startsWith("/laporan/")) return NextResponse.next();
+  if (pathname.startsWith("/api/reports/") && pathname !== "/api/reports/send") return NextResponse.next();
 
   if (pathname === "/login") {
     if (!isLoggedIn) return NextResponse.next();

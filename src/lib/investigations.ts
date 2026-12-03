@@ -524,6 +524,84 @@ export const formSections: FormSection[] = [
   },
 ];
 
+export type IncubationPeriod = {
+  minDays: number;
+  maxDays: number;
+  source: "form" | "woah";
+  disease: string;
+};
+
+export type ExposureWindow = {
+  from: string;
+  to: string;
+};
+
+export function getIncubationPeriod(
+  diseases: string[],
+  minValue?: FieldValue,
+  maxValue?: FieldValue,
+): IncubationPeriod | null {
+  const minDays = numericField(minValue);
+  const maxDays = numericField(maxValue);
+  if (minDays !== null || maxDays !== null) {
+    if (minDays === null || maxDays === null) return null;
+    return {
+      minDays: Math.min(minDays, maxDays),
+      maxDays: Math.max(minDays, maxDays),
+      source: "form",
+      disease: "Parameter formulir",
+    };
+  }
+
+  const normalized = diseases.map((disease) => disease.toLowerCase().replace(/[^a-z0-9]/g, ""));
+  if (normalized.some((disease) =>
+    disease.includes("pmk") ||
+    disease.includes("fmd") ||
+    disease.includes("penyakitmulutdankuku") ||
+    disease.includes("footandmouth"),
+  )) {
+    return { minDays: 2, maxDays: 14, source: "woah", disease: "PMK" };
+  }
+  return null;
+}
+
+export function estimateExposureWindow(
+  onsetDate: string | undefined,
+  period: IncubationPeriod | null,
+): ExposureWindow | null {
+  if (!onsetDate || !period) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(onsetDate);
+  if (!match) return null;
+  const [, yearText, monthText, dayText] = match;
+  const year = Number(yearText);
+  const month = Number(monthText);
+  const day = Number(dayText);
+  const onset = Date.UTC(year, month - 1, day);
+  const parsed = new Date(onset);
+  if (
+    parsed.getUTCFullYear() !== year ||
+    parsed.getUTCMonth() !== month - 1 ||
+    parsed.getUTCDate() !== day
+  ) return null;
+
+  const dayInMs = 86_400_000;
+  const from = new Date(onset - Math.ceil(period.maxDays) * dayInMs);
+  const to = new Date(onset - Math.floor(period.minDays) * dayInMs);
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) return null;
+  return { from: toIsoDate(from), to: toIsoDate(to) };
+}
+
+function numericField(value: FieldValue | undefined): number | null {
+  if (typeof value !== "number" && typeof value !== "string") return null;
+  if (typeof value === "string" && !value.trim()) return null;
+  const numeric = Number(value);
+  return Number.isFinite(numeric) && numeric >= 0 ? numeric : null;
+}
+
+function toIsoDate(value: Date): string {
+  return `${value.getUTCFullYear()}-${String(value.getUTCMonth() + 1).padStart(2, "0")}-${String(value.getUTCDate()).padStart(2, "0")}`;
+}
+
 export type Investigation = {
   id: string;
   nomorFormulir: string;
@@ -636,8 +714,9 @@ export function getSpeciesCalculations(investigation: Investigation) {
   });
 }
 
-export function getEpidemiology(investigation: Investigation) {
+export function getEpidemiology(investigation: Investigation, horizon = 30) {
   const total = getTotals(investigation);
+  const days = Math.max(1, Math.round(horizon));
   const period = Number(investigation.fields.infectious_period_hari) || 0;
   const contactRate = Number(investigation.fields.contact_rate) || 0;
   const transmission = Number(investigation.fields.prob_transmisi) || 0;
@@ -653,7 +732,7 @@ export function getEpidemiology(investigation: Investigation) {
   const sir: { day: number; susceptible: number; infected: number; removed: number }[] = [];
   let peak = infectedNow;
   let peakDay = 0;
-  for (let day = 0; day < 30; day += 1) {
+  for (let day = 0; day < days; day += 1) {
     sir.push({
       day: day + 1,
       susceptible: Math.round(susceptibleNow * 10) / 10,

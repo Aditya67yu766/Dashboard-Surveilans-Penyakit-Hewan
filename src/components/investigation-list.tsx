@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowUpRight, ClipboardList, Search } from "lucide-react";
+import { ArrowUpRight, ClipboardList, Eye, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { Investigation } from "@/lib/investigations";
+import { FormDetailSheet } from "@/components/form-detail-sheet";
 
 const statusNames = { draft: "Draft", validated: "Tervalidasi", archived: "Diarsipkan" };
 
@@ -16,6 +17,7 @@ export function InvestigationList({
 }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("semua");
+  const [preview, setPreview] = useState<Investigation | null>(null);
   const filtered = useMemo(() => {
     const normalized = query.trim().toLowerCase();
     return investigations
@@ -54,13 +56,13 @@ export function InvestigationList({
           </div>
         ) : (
           <div className="feed-list">
-            {filtered.map((investigation) => {
+            {filtered.map((investigation, index) => {
               const fields = investigation.fields;
               const rows = investigation.tables.populasi ?? [];
               const sick = rows.reduce((total, row) => total + (Number(row.jml_sakit) || 0), 0);
               const location = [fields.desa, fields.kabupaten].filter(Boolean).join(", ");
               return (
-                <Link key={investigation.id} href={`/investigasi/${investigation.id}`} className="feed-row">
+                <Link key={investigation.id} href={`/investigasi/${investigation.id}`} className="feed-row row-anim" style={{ "--i": Math.min(index, 10) } as React.CSSProperties}>
                   <span className={`feed-icon status-${investigation.status}`}><ClipboardList size={16} /></span>
                   <span className="feed-main">
                     <strong className="feed-title">{String(fields.diagnosis_kerja || fields.penyakit_dicurigai_awal || "Belum ditentukan")}</strong>
@@ -80,11 +82,11 @@ export function InvestigationList({
   }
 
   return (
+    <>
     <div className="panel table-panel">
       <div className="table-toolbar">
         <div>
           <h2 className="panel-title">{compact ? "Investigasi terbaru" : "Daftar investigasi"}</h2>
-          {!compact && <p className="panel-subtitle">Cari dan kelola seluruh formulir investigasi penyakit hewan.</p>}
         </div>
         <div className="search-box">
           <Search size={14} />
@@ -125,13 +127,13 @@ export function InvestigationList({
               </tr>
             </thead>
             <tbody>
-              {filtered.map((investigation) => {
+              {filtered.map((investigation, index) => {
                 const fields = investigation.fields;
                 const rows = investigation.tables.populasi ?? [];
                 const sick = rows.reduce((total, row) => total + (Number(row.jml_sakit) || 0), 0);
                 const location = [fields.desa, fields.kabupaten].filter(Boolean).join(", ");
                 return (
-                  <tr key={investigation.id}>
+                  <tr key={investigation.id} className="row-anim" style={{ "--i": Math.min(index, 10) } as React.CSSProperties}>
                     <td>
                       <Link href={`/investigasi/${investigation.id}`} className="table-link">{investigation.nomorFormulir}<ArrowUpRight size={12} /></Link>
                       <div className="table-secondary">Dibuat {new Intl.DateTimeFormat("id-ID", { dateStyle: "medium" }).format(new Date(investigation.createdAt))}</div>
@@ -141,7 +143,12 @@ export function InvestigationList({
                     <td>{sick.toLocaleString("id-ID")} sakit</td>
                     <td><span className={`status-badge status-${investigation.status}`}>{statusNames[investigation.status]}</span></td>
                     <td>{new Intl.DateTimeFormat("id-ID", { dateStyle: "medium" }).format(new Date(investigation.updatedAt))}</td>
-                    <td><Link aria-label={`Buka ${investigation.nomorFormulir}`} className="icon-button" href={`/investigasi/${investigation.id}`}><ArrowUpRight size={16} /></Link></td>
+                    <td>
+                      <div className="row-actions">
+                        <button className="icon-button" aria-label={`Lihat isian ${investigation.nomorFormulir}`} title="Lihat isian formulir" onClick={() => setPreview(investigation)}><Eye size={15} /></button>
+                        <Link aria-label={`Buka ${investigation.nomorFormulir}`} className="icon-button" href={`/investigasi/${investigation.id}`}><ArrowUpRight size={16} /></Link>
+                      </div>
+                    </td>
                   </tr>
                 );
               })}
@@ -150,5 +157,7 @@ export function InvestigationList({
         </div>
       )}
     </div>
+    {preview && <FormDetailSheet investigation={preview} open onClose={() => setPreview(null)} />}
+    </>
   );
 }

@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   createInvestigation,
+  estimateExposureWindow,
   formSections,
   generateRecommendations,
   getEpidemiology,
+  getIncubationPeriod,
   getSpeciesCalculations,
   getTotals,
   validationIssues,
@@ -76,6 +78,32 @@ test("calculates R0 and produces a 30-point SIR projection", () => {
   assert.equal(result.sir.length, 30);
   assert.equal(result.sir[0].day, 1);
   assert.ok(result.sir.every((point) => point.susceptible >= 0 && point.infected >= 0 && point.removed >= 0));
+});
+
+test("supports custom SIR horizons for chart filters", () => {
+  const investigation = validInvestigation();
+  const short = getEpidemiology(investigation, 7);
+  const long = getEpidemiology(investigation, 60);
+  assert.equal(short.sir.length, 7);
+  assert.equal(long.sir.length, 60);
+  assert.equal(long.sir.at(-1)?.day, 60);
+});
+
+test("uses the WOAH incubation range for a suspected PMK diagnosis and estimates the exposure window", () => {
+  const period = getIncubationPeriod(["Suspek PMK"], "", "");
+  assert.deepEqual(period, { minDays: 2, maxDays: 14, source: "woah", disease: "PMK" });
+  assert.deepEqual(estimateExposureWindow("2026-01-15", period), {
+    from: "2026-01-01",
+    to: "2026-01-13",
+  });
+});
+
+test("uses completed form parameters and avoids estimates for unknown diseases", () => {
+  const custom = getIncubationPeriod(["Penyakit X"], "3", "7");
+  assert.deepEqual(custom, { minDays: 3, maxDays: 7, source: "form", disease: "Parameter formulir" });
+  assert.equal(getIncubationPeriod(["Penyakit X"], "", ""), null);
+  assert.equal(getIncubationPeriod(["PMK"], "2", ""), null);
+  assert.equal(estimateExposureWindow("2026-02-30", custom), null);
 });
 
 test("blocks validation when per-species counts are inconsistent", () => {

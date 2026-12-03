@@ -31,6 +31,7 @@ npm run build
 - Rekomendasi jangka pendek dan panjang yang dibuat otomatis dari status kasus, jumlah kasus/kematian, hasil laboratorium, faktor risiko/pergerakan, vaksinasi, dan paparan manusia. Rekomendasi ditampilkan langsung di formulir dan laporan, bukan ditulis atau diterapkan manual.
 - Validasi checklist sebelum laporan dapat disahkan, termasuk konsistensi jumlah hewan dan tanggal.
 - Peringatan zoonosis, saran tindak lanjut awal, halaman laporan read-only bertoken, serta cetak/simpan PDF melalui dialog browser.
+- Menu **Kirim laporan** di navigasi untuk mengirim tautan laporan tervalidasi ke satu atau beberapa alamat email, lengkap dengan pratinjau email, ringkasan epidemiologi opsional, dan status pengiriman.
 
 ## Batasan prototipe
 
@@ -52,6 +53,59 @@ npm run db:studio   # buka Drizzle Studio
 
 Rekomendasi otomatis merupakan alat bantu keputusan berbasis data yang diisi; hasilnya harus ditinjau dokter hewan atau otoritas terkait dan bukan diagnosis atau instruksi untuk menjalankan tindakan tanpa pengawasan.
 
+## Email laporan
+
+Ada dua jalur pengiriman. Sistem memprioritaskan **SMTP** jika `SMTP_USER` dan `SMTP_PASS` tersedia, lalu memakai **Resend** jika `RESEND_API_KEY` tersedia. Tanpa keduanya, halaman Kirim laporan tetap berfungsi dengan tautan read-only dan tombol buka aplikasi email (mailto).
+
+Email laporan dapat disertai **lampiran PDF** yang dibuat di server (`pdf-lib`) sehingga penerima langsung memiliki dokumen tanpa perlu membuka tautan. Lampiran dapat dimatikan lewat sakelar "Lampirkan laporan PDF" di halaman Kirim laporan. Batas ukuran lampiran mengikuti penyedia email (Mailjet ±15 MB per email).
+
+### Opsi gratis tanpa domain: Gmail SMTP
+
+Gunakan akun Gmail dinas (mis. `bvetlampung@gmail.com`) dan **App Password**, bukan kata sandi biasa. Aktifkan verifikasi 2 langkah di Akun Google, lalu buat App Password di halaman keamanan Google.
+
+```powershell
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=465
+SMTP_SECURE=true
+SMTP_USER=bvetlampung@gmail.com
+SMTP_PASS=app-password-16-karakter
+SMTP_FROM="BVET Lampung <bvetlampung@gmail.com>"
+# Opsional
+REPORT_EMAIL_REPLY_TO=surveilans@domain-anda.go.id
+```
+
+Dengan SMTP, email dapat dikirim ke penerima mana pun tanpa memiliki atau memverifikasi domain. Kuota mengikuti batas harian Gmail.
+
+### Opsi gratis tanpa domain: Mailjet
+
+Mailjet memberi kuota gratis sekitar 6.000 email/bulan (200/hari) dan tidak memerlukan domain sendiri. Cukup verifikasi satu alamat pengirim.
+
+```powershell
+SMTP_HOST=in-v3.mailjet.com
+SMTP_PORT=587
+SMTP_USER=api-key-mailjet
+SMTP_PASS=secret-key-mailjet
+SMTP_FROM="BVET Lampung <email-yang-diverifikasi@gmail.com>"
+```
+
+Di Mailjet, buka **Senders** lalu tambahkan dan verifikasi alamat pengirim (tanpa perlu domain). **API Key** dan **Secret Key** ada di menu **API Keys**. Pastikan `SMTP_FROM` memakai alamat yang sudah diverifikasi, jika tidak pengiriman akan ditolak.
+
+### Opsi Resend
+
+Pengiriman email memakai [Resend](https://resend.com) melalui `POST https://api.resend.com/emails`. Tambahkan konfigurasi berikut di `.env.local`:
+
+```powershell
+RESEND_API_KEY=re_xxxxxxxx
+REPORT_EMAIL_FROM="BVET Lampung <laporan@domain-anda.go.id>"
+# Opsional
+REPORT_EMAIL_REPLY_TO=surveilans@domain-anda.go.id
+NEXT_PUBLIC_APP_URL=https://domain-aplikasi-anda
+```
+
+Domain pengirim harus sudah diverifikasi di Resend. Tanpa `RESEND_API_KEY`, halaman Kirim laporan tetap berfungsi: tautan read-only dibuat otomatis dan pengguna dapat membuka aplikasi email (mailto) atau menyalin tautan secara manual. Jangan gunakan alamat pengirim bawaan `onboarding@resend.dev` untuk produksi.
+
+Untuk tautan laporan yang dapat dibuka penerima di perangkat lain, atur `NEXT_PUBLIC_APP_URL` ke alamat publik aplikasi (bukan `localhost`).
+
 ## Login admin pertama
 
 Setelah migrasi berhasil, atur `ADMIN_EMAIL`, `ADMIN_PASSWORD`, dan opsional `ADMIN_NAME` di `.env.local`, lalu jalankan `npm run db:seed-admin` satu kali. Hapus `ADMIN_PASSWORD` dari `.env.local` setelah akun berhasil dibuat. Login melalui `/login`; kata sandi awal wajib diganti dengan kata sandi baru minimal 12 karakter.
@@ -61,6 +115,10 @@ Setelah migrasi berhasil, atur `ADMIN_EMAIL`, `ADMIN_PASSWORD`, dan opsional `AD
 - `src/app/page.tsx` — dashboard.
 - `src/app/investigasi/` — daftar, formulir, dan detail investigasi.
 - `src/app/laporan/[token]/page.tsx` — laporan eksternal read-only.
+- `src/app/kirim-laporan/page.tsx` — komposer email laporan dengan pratinjau.
+- `src/app/api/reports/send/route.ts` — pembuatan tautan read-only, PDF, dan pengiriman email.
+- `src/lib/report-pdf.ts` — penyusun dokumen PDF laporan (A4, satu halaman).
+- `src/lib/report-email.ts` — template email HTML dan teks.
 - `src/lib/investigations.ts` — skema formulir, validasi, dan kalkulasi epidemiologi.
 - `src/db/schema.ts` — skema Drizzle untuk pengguna, investigasi, baris formulir, kalkulasi, dan token laporan.
 - `drizzle/` — migrasi SQL yang dihasilkan Drizzle Kit.

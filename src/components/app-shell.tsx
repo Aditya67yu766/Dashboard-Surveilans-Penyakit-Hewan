@@ -4,9 +4,11 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Bell,
+  ChartSpline,
   ClipboardList,
   LayoutDashboard,
   LogOut,
+  Mail,
   Menu,
   Plus,
   X,
@@ -17,6 +19,8 @@ import { signOut, useSession } from "next-auth/react";
 const navigation = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/investigasi", label: "Investigasi", icon: ClipboardList },
+  { href: "/kirim-laporan", label: "Kirim laporan", icon: Mail },
+  { href: "/analitik", label: "Analitik", icon: ChartSpline },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -80,6 +84,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           </div>
           <div className="topbar-actions">
+            <Link
+              href="/kirim-laporan"
+              className={`topbar-send${pathname === "/kirim-laporan" ? " active" : ""}`}
+              aria-label="Kirim laporan ke email"
+              title="Kirim laporan ke email"
+            >
+              <Mail size={15} />
+              <span>Kirim laporan</span>
+            </Link>
             <button className="icon-button notification-button" aria-label="Notifikasi"><Bell size={18} /><i /></button>
             <div className="topbar-user">
               <div className="topbar-avatar">{initials}</div>
@@ -95,8 +108,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
 function pageLabel(pathname: string) {
   if (pathname === "/") return "Dashboard";
+  if (pathname === "/analitik") return "Analitik investigasi";
   if (pathname === "/investigasi/baru") return "Formulir investigasi";
   if (pathname.startsWith("/investigasi/")) return "Detail investigasi";
   if (pathname === "/investigasi") return "Investigasi";
+  if (pathname === "/kirim-laporan") return "Kirim laporan ke email";
   return "Dashboard";
 }

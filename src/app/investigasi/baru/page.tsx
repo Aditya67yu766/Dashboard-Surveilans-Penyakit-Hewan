@@ -1,13 +1,15 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, ArrowRight, Check, CheckCircle2, Plus, Save, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, CheckCircle2, ClipboardList, Clock3, Plus, Save, Trash2 } from "lucide-react";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import {
   createInvestigation,
+  estimateExposureWindow,
   formSections,
   formatPercent,
   generateRecommendations,
+  getIncubationPeriod,
   getEpidemiology,
   getSpeciesCalculations,
   getTotals,
@@ -37,6 +39,13 @@ function NewInvestigationForm() {
   const currentSection = formSections[activeStep];
   const calculations = useMemo(() => investigation ? getEpidemiology(investigation) : null, [investigation]);
   const recommendations = useMemo(() => investigation ? generateRecommendations(investigation) : null, [investigation]);
+  const incubationPeriod = investigation
+    ? getIncubationPeriod(
+        [String(investigation.fields.diagnosis_kerja ?? ""), String(investigation.fields.penyakit_dicurigai_awal ?? "")],
+        investigation.fields.inkubasi_min_hari,
+        investigation.fields.inkubasi_max_hari,
+      )
+    : null;
 
   // Mode "lanjutkan draft": muat investigasi tersimpan dari database.
   const existingId = searchParams.get("id");
@@ -116,9 +125,9 @@ function NewInvestigationForm() {
 
   return (
     <>
-      <div className="page-heading">
+      <div className="page-heading anim-rise" style={{ "--d": "0ms" } as React.CSSProperties}>
         <div>
-          <div className="eyebrow">Formulir digital · A–N</div>
+          <div className="eyebrow"><span className="live-dot" aria-hidden="true" />Formulir digital · A–N</div>
           <h1>{searchParams.has("id") ? "Lanjutkan investigasi" : "Investigasi baru"}</h1>
           <p>Nomor formulir <strong>{investigation.nomorFormulir}</strong> · Simpan sebagai draft kapan saja dan lanjutkan nanti.</p>
         </div>
@@ -127,29 +136,51 @@ function NewInvestigationForm() {
         </div>
       </div>
 
-      <div className="notice" style={{ marginBottom: 15 }}>
+      <div className="notice anim-rise" style={{ marginBottom: 15, "--d": "60ms" } as React.CSSProperties}>
         <CheckCircle2 size={15} />
         <div>Checklist wajib terisi <strong>{requiredDone} dari {requiredTotal}</strong>. Validasi akhir juga memeriksa populasi, konsistensi jumlah, tanggal, tanda klinis, tindakan, dan pengesahan ketua tim.</div>
       </div>
 
       <div className="form-layout">
-        <aside className="form-progress" aria-label="Bagian formulir">
-          <div className="progress-title">BAGIAN FORMULIR</div>
-          {formSections.map((section, index) => (
-            <button key={section.id} className={`step-link ${index === activeStep ? "active" : ""}`} onClick={() => { setActiveStep(index); setIssues([]); }}>
-              <span className="step-number">{index < activeStep ? <Check size={12} /> : index + 1}</span>
-              <span>{section.id === "lampiran" ? "Lampiran & parameter" : `${section.id}. ${section.title}`}</span>
-              {index < activeStep && <Check size={12} className="step-done" />}
-            </button>
-          ))}
+        <aside className="form-progress anim-rise" style={{ "--d": "120ms" } as React.CSSProperties} aria-label="Bagian formulir">
+          <div className="progress-head">
+            <div>
+              <div className="progress-title">Bagian formulir</div>
+              <strong>{activeStep + 1} dari {formSections.length}</strong>
+            </div>
+            <span className="progress-percent">{Math.round(((activeStep + 1) / formSections.length) * 100)}%</span>
+          </div>
+          <div className="progress-track" aria-hidden="true">
+            <span style={{ width: `${((activeStep + 1) / formSections.length) * 100}%` }} />
+          </div>
+          <div className="progress-steps">
+            {formSections.map((section, index) => (
+              <button
+                key={section.id}
+                className={`step-link ${index === activeStep ? "active" : ""} ${index < activeStep ? "done" : ""}`}
+                onClick={() => { setActiveStep(index); setIssues([]); }}
+              >
+                <span className="step-number">{index < activeStep ? <Check size={12} /> : index + 1}</span>
+                <span>{section.id === "lampiran" ? "Lampiran & parameter" : `${section.id}. ${section.title}`}</span>
+                {index < activeStep && <Check size={12} className="step-done" />}
+              </button>
+            ))}
+          </div>
         </aside>
 
-        <section className="form-card">
+        <section className="form-card anim-rise" style={{ "--d": "180ms" } as React.CSSProperties}>
           <div className="form-card-header">
-            <div><h2>{currentSection.id === "lampiran" ? currentSection.title : `Bagian ${currentSection.id} · ${currentSection.title}`}</h2><p>{currentSection.subtitle}</p></div>
+            <div className="form-card-heading">
+              <span className="form-card-icon"><ClipboardList size={18} /></span>
+              <div>
+                <h2>{currentSection.id === "lampiran" ? currentSection.title : `Bagian ${currentSection.id} · ${currentSection.title}`}</h2>
+                <p>{currentSection.subtitle}</p>
+              </div>
+            </div>
             <span className="step-indicator">{activeStep + 1} / {formSections.length}</span>
           </div>
           <div className="form-body">
+            <div className="form-step-pane" key={activeStep}>
             {currentSection.id === "D" && (
               <div className="calculation-grid">
                 <Calculation label="Morbiditas" value={formatPercent(totals.morbidity)} />
@@ -177,6 +208,8 @@ function NewInvestigationForm() {
                 table={table}
                 rows={investigation.tables[table.key] ?? []}
                 onChange={(rows) => changeTable(table.key, rows)}
+                incubationPeriod={table.key === "line_listing" ? incubationPeriod : null}
+                firstSickDate={String(investigation.fields.tgl_hewan_pertama_sakit ?? "")}
               />
             ))}
             {currentSection.id === "M" && recommendations && (
@@ -192,6 +225,7 @@ function NewInvestigationForm() {
             {currentSection.id === "N" && (
               <p className="field-hint" style={{ marginTop: 12 }}>Tombol validasi akan aktif setelah seluruh field wajib dan checklist pengesahan terpenuhi.</p>
             )}
+            </div>
           </div>
           {issues.length > 0 && (
             <div className="inline-error" role="alert">
@@ -226,7 +260,7 @@ function SpeciesCalculationTable({ investigation }: { investigation: Investigati
   return (
     <div className="table-section">
       <div className="table-section-heading"><h3>Kalkulasi otomatis per spesies</h3><span className="field-hint">Diperbarui saat data populasi diubah</span></div>
-      <div className="data-table-wrap" style={{ border: "1px solid #e9eeea", borderRadius: 7 }}>
+      <div className="data-table-wrap" style={{ border: "1px solid #e6ebf4", borderRadius: 14 }}>
         <table className="data-table">
           <thead><tr><th>Spesies</th><th>Berisiko</th><th>Sakit</th><th>Mati</th><th>Morbiditas</th><th>Mortalitas</th><th>CFR</th></tr></thead>
           <tbody>{rows.map((row, index) => <tr key={`${row.species}-${index}`}><td>{row.species}</td><td>{row.population}</td><td>{row.sick}</td><td>{row.dead}</td><td>{formatPercent(row.morbidity)}</td><td>{formatPercent(row.mortality)}</td><td>{formatPercent(row.cfr)}</td></tr>)}</tbody>
@@ -263,7 +297,21 @@ function FormField({ definition, value, onChange }: { definition: FieldDefinitio
   return <div className={`field ${type === "textarea" ? "field-full" : ""}`}><label className="field-label" htmlFor={id}>{definition.label}{definition.required && <span className="required-mark">*</span>}</label>{control}</div>;
 }
 
-function RepeatableTable({ table, rows, onChange }: { table: TableDefinition; rows: FormRow[]; onChange: (rows: FormRow[]) => void }) {
+function RepeatableTable({
+  table,
+  rows,
+  onChange,
+  incubationPeriod,
+  firstSickDate,
+}: {
+  table: TableDefinition;
+  rows: FormRow[];
+  onChange: (rows: FormRow[]) => void;
+  incubationPeriod: ReturnType<typeof getIncubationPeriod>;
+  firstSickDate: string;
+}) {
+  const hasExposureEstimate = table.key === "line_listing";
+
   function changeCell(rowIndex: number, key: string, value: string) {
     onChange(rows.map((row, index) => index === rowIndex ? { ...row, [key]: value } : row));
   }
@@ -273,11 +321,30 @@ function RepeatableTable({ table, rows, onChange }: { table: TableDefinition; ro
   return (
     <div className="table-section">
       <div className="table-section-heading"><h3>{table.title}</h3><button className="button button-secondary button-small" onClick={addRow}><Plus size={12} /> Tambah baris</button></div>
+      {hasExposureEstimate && (
+        <div className="incubation-summary">
+          <span className="incubation-summary-icon"><Clock3 size={16} /></span>
+          <div className="incubation-summary-copy">
+            <span className="incubation-summary-label">INKUBASI · {incubationPeriod?.disease ?? "belum ditentukan"}</span>
+            <strong>{incubationPeriod ? `${incubationPeriod.minDays}–${incubationPeriod.maxDays} hari` : "Pilih penyakit atau isi rentang"}</strong>
+            <span className="incubation-summary-note">
+              {incubationPeriod
+                ? "Jendela paparan dihitung otomatis dari tanggal sakit."
+                : "Untuk menghitung jendela, pilih PMK atau isi kedua batas inkubasi di Lampiran & parameter."}
+            </span>
+          </div>
+          {incubationPeriod?.source === "woah" ? (
+            <a className="incubation-source" href="https://www.woah.org/en/disease/foot-and-mouth-disease/" target="_blank" rel="noreferrer">Acuan WOAH</a>
+          ) : incubationPeriod?.source === "form" ? (
+            <span className="incubation-source">Parameter formulir</span>
+          ) : null}
+        </div>
+      )}
       <div className="repeat-table">
         <table>
-          <thead><tr>{table.columns.map((column) => <th key={column.key}>{column.label}</th>)}<th /></tr></thead>
+          <thead><tr>{table.columns.map((column) => <th key={column.key}>{column.label}</th>)}{hasExposureEstimate && <th>Perkiraan paparan</th>}<th /></tr></thead>
           <tbody>
-            {rows.length === 0 ? <tr><td className="table-empty" colSpan={table.columns.length + 1}>Belum ada data. Tambahkan baris bila diperlukan.</td></tr> : rows.map((row, rowIndex) => (
+            {rows.length === 0 ? <tr><td className="table-empty" colSpan={table.columns.length + 1 + Number(hasExposureEstimate)}>Belum ada data. Tambahkan baris bila diperlukan.</td></tr> : rows.map((row, rowIndex) => (
               <tr key={`${table.key}-${rowIndex}`}>
                 {table.columns.map((column) => (
                   <td key={column.key}>
@@ -290,12 +357,50 @@ function RepeatableTable({ table, rows, onChange }: { table: TableDefinition; ro
                     )}
                   </td>
                 ))}
+                {hasExposureEstimate && (
+                  <td>
+                    <ExposureEstimate
+                      onsetDate={row.tgl_sakit || firstSickDate}
+                      incubationPeriod={incubationPeriod}
+                      isHealthy={(row.status ?? "").toLowerCase() === "sehat"}
+                    />
+                  </td>
+                )}
                 <td><button className="row-remove" aria-label={`Hapus baris ${rowIndex + 1}`} onClick={() => onChange(rows.filter((_, index) => index !== rowIndex))}><Trash2 size={13} /></button></td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      {hasExposureEstimate && (
+        <p className="incubation-footnote">Tanggal sakit per hewan diprioritaskan; bila kosong, digunakan tanggal hewan pertama sakit. Jendela paparan adalah estimasi, bukan tanggal infeksi pasti.</p>
+      )}
     </div>
   );
+}
+
+function ExposureEstimate({
+  onsetDate,
+  incubationPeriod,
+  isHealthy,
+}: {
+  onsetDate: string;
+  incubationPeriod: ReturnType<typeof getIncubationPeriod>;
+  isHealthy: boolean;
+}) {
+  if (isHealthy) return <span className="incubation-date-empty">—</span>;
+  const window = estimateExposureWindow(onsetDate, incubationPeriod);
+  if (!incubationPeriod) return <span className="incubation-date-empty">Isi rentang inkubasi</span>;
+  if (!window) return <span className="incubation-date-empty">Pilih tanggal sakit</span>;
+
+  return <span className="incubation-date-range">{formatDate(window.from)} – {formatDate(window.to)}</span>;
+}
+
+function formatDate(value: string) {
+  return new Intl.DateTimeFormat("id-ID", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(`${value}T00:00:00Z`));
 }

@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { eq, sql } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import { db } from "./index";
-import { caseCalculations, investigations, investigationTables, reportLinks } from "./schema";
+import { caseCalculations, investigations, investigationTables, reportLinks, reportSends } from "./schema";
 import {
   getEpidemiology,
   getSpeciesCalculations,
@@ -284,6 +284,98 @@ export async function getPublicReport(token: string): Promise<Investigation | nu
   const [updatedLink] = await db.select().from(reportLinks).where(eq(reportLinks.id, link.id)).limit(1);
   const share = shareFrom([updatedLink ?? link]);
   return { ...investigation, ...share };
+}
+
+export type ReportSendOutcome = "delivered" | "not_configured" | "failed";
+
+export type ReportSendRecord = {
+  id: string;
+  investigationId: string;
+  nomorFormulir: string;
+  diagnosis: string;
+  recipients: string[];
+  subject: string;
+  outcome: ReportSendOutcome;
+  provider: string;
+  attachmentName?: string;
+  reportUrl: string;
+  errorMessage?: string;
+  createdAt: string;
+};
+
+export async function recordReportSend(input: {
+  investigationId: string;
+  recipients: string[];
+  subject: string;
+  outcome: ReportSendOutcome;
+  provider: string;
+  attachmentName?: string | null;
+  reportUrl: string;
+  errorMessage?: string | null;
+}): Promise<void> {
+  await db.insert(reportSends).values({
+    investigationId: input.investigationId,
+    recipients: input.recipients,
+    subject: input.subject,
+    outcome: input.outcome,
+    provider: input.provider,
+    attachmentName: input.attachmentName ?? null,
+    reportUrl: input.reportUrl,
+    errorMessage: input.errorMessage ?? null,
+  });
+}
+
+export async function deleteReportSend(id: string): Promise<boolean> {
+  if (!isUuid(id)) return false;
+  const result = await db.delete(reportSends).where(eq(reportSends.id, id)).returning({ id: reportSends.id });
+  return result.length > 0;
+}
+
+export async function listReportSends(limit = 30): Promise<ReportSendRecord[]> {
+  const safeLimit = Math.min(Math.max(Math.round(limit), 1), 100);
+  const rows = await db
+    .select({
+      id: reportSends.id,
+      investigationId: reportSends.investigationId,
+      recipients: reportSends.recipients,
+      subject: reportSends.subject,
+      outcome: reportSends.outcome,
+      provider: reportSends.provider,
+      attachmentName: reportSends.attachmentName,
+      reportUrl: reportSends.reportUrl,
+      errorMessage: reportSends.errorMessage,
+      createdAt: reportSends.createdAt,
+      formNumber: investigations.formNumber,
+      fields: investigations.fields,
+    })
+    .from(reportSends)
+    .leftJoin(investigations, eq(reportSends.investigationId, investigations.id))
+    .orderBy(desc(reportSends.createdAt))
+    .limit(safeLimit);
+
+  return rows.map((row) => {
+    const fields = (row.fields ?? {}) as Record<string, FieldValue>;
+    const diagnosisRaw = fields.diagnosis_kerja || fields.penyakit_dicurigai_awal;
+    const diagnosis = Array.isArray(diagnosisRaw)
+      ? diagnosisRaw.join(", ")
+      : diagnosisRaw
+        ? String(diagnosisRaw)
+        : "Investigasi penyakit hewan";
+    return {
+      id: row.id,
+      investigationId: row.investigationId,
+      nomorFormulir: row.formNumber ?? "—",
+      diagnosis,
+      recipients: (row.recipients as string[]) ?? [],
+      subject: row.subject,
+      outcome: row.outcome as ReportSendOutcome,
+      provider: row.provider,
+      attachmentName: row.attachmentName ?? undefined,
+      reportUrl: row.reportUrl,
+      errorMessage: row.errorMessage ?? undefined,
+      createdAt: row.createdAt.toISOString(),
+    };
+  });
 }
 
 function isUniqueViolation(error: unknown): boolean {

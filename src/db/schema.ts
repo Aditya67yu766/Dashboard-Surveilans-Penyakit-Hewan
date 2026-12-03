@@ -127,3 +127,30 @@ export const reportLinks = pgTable(
     check("report_links_view_count_nonnegative", sql`${table.viewCount} >= 0`),
   ],
 );
+
+export const reportSends = pgTable(
+  "report_sends",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    investigationId: uuid("investigation_id")
+      .notNull()
+      .references(() => investigations.id, { onDelete: "cascade" }),
+    sentBy: uuid("sent_by"),
+    recipients: jsonb("recipients").$type<string[]>().notNull().default([]),
+    subject: varchar("subject", { length: 240 }).notNull(),
+    outcome: varchar("outcome", { length: 16 }).notNull(),
+    provider: varchar("provider", { length: 16 }).notNull().default("none"),
+    attachmentName: varchar("attachment_name", { length: 255 }),
+    reportUrl: text("report_url").notNull(),
+    errorMessage: text("error_message"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("report_sends_investigation_idx").on(table.investigationId),
+    index("report_sends_created_at_idx").on(table.createdAt),
+    check(
+      "report_sends_outcome_check",
+      sql`${table.outcome} in ('delivered', 'not_configured', 'failed')`,
+    ),
+  ],
+);

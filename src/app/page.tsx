@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { ArrowRight, ArrowUpRight, Plus, ShieldAlert } from "lucide-react";
 import { useMemo } from "react";
+import { AnimatedNumber } from "@/components/animated-number";
 import {
   CartesianGrid,
   Line,
@@ -18,10 +19,10 @@ import {
   isZoonosisAlert,
   severityForR0,
 } from "@/lib/investigations";
-import { useInvestigations } from "@/lib/use-investigations";
+import { useInvestigationsStore } from "@/lib/use-investigations";
 
 export default function DashboardPage() {
-  const investigations = useInvestigations();
+  const { investigations, loading } = useInvestigationsStore();
 
   const summary = useMemo(() => {
     const active = investigations.filter((item) => item.status !== "archived");
@@ -79,11 +80,10 @@ export default function DashboardPage() {
 
   return (
     <>
-      <div className="page-heading dash-heading">
+      <div className="page-heading dash-heading anim-rise" style={{ "--d": "0ms" } as React.CSSProperties}>
         <div>
-          <div className="eyebrow">Surveilans · BVET Lampung</div>
+          <div className="eyebrow"><span className="live-dot" aria-hidden="true" />Surveilans · BVET Lampung</div>
           <h1>Dashboard</h1>
-          <p>Ringkasan cepat investigasi dan kasus penyakit hewan.</p>
         </div>
         <div className="heading-actions">
           <Link className="button button-secondary" href="/investigasi">Semua investigasi</Link>
@@ -92,47 +92,49 @@ export default function DashboardPage() {
       </div>
 
       {zoonosisAlerts.length > 0 && (
-        <div className="alert-strip">
+        <div className="alert-strip anim-rise" style={{ "--d": "60ms" } as React.CSSProperties}>
           <span className="alert-icon"><ShieldAlert size={16} /></span>
-          <p><strong>{zoonosisAlerts.length} investigasi zoonosis</strong> mencatat kontak manusia. Tinjau APD dan koordinasi dengan Dinas Kesehatan.</p>
+          <p><strong>{zoonosisAlerts.length} investigasi zoonosis</strong> mencatat kontak manusia.</p>
           <Link href="/investigasi" className="alert-link">Tinjau <ArrowRight size={13} /></Link>
         </div>
       )}
 
-      <section className="stat-strip" aria-label="Ringkasan statistik">
+      <section className="stat-strip anim-rise" aria-label="Ringkasan statistik" style={{ "--d": "100ms" } as React.CSSProperties}>
         <div className="stat-item stat-primary">
           <span className="stat-label">Investigasi aktif</span>
-          <strong className="stat-value">{summary.active.toLocaleString("id-ID")}</strong>
+          <strong className="stat-value"><AnimatedNumber value={summary.active} /></strong>
           <span className="stat-caption">{summary.drafts} draft · {summary.validated} tervalidasi</span>
         </div>
         <div className="stat-item">
           <span className="stat-label">Hewan sakit</span>
-          <strong className="stat-value">{summary.affected.toLocaleString("id-ID")}</strong>
-          <span className="stat-caption">Tercatat di seluruh formulir</span>
+          <strong className="stat-value"><AnimatedNumber value={summary.affected} /></strong>
         </div>
         <div className="stat-item">
           <span className="stat-label">Menunggu validasi</span>
-          <strong className="stat-value">{summary.drafts.toLocaleString("id-ID")}</strong>
-          <span className="stat-caption">Draft perlu ditinjau</span>
+          <strong className="stat-value"><AnimatedNumber value={summary.drafts} /></strong>
         </div>
         <div className="stat-item">
           <span className="stat-label">Estimasi R₀</span>
-          <strong className="stat-value">{summary.highestR0 === null ? "—" : summary.highestR0.toFixed(1)}</strong>
+          <strong className="stat-value">
+            {summary.highestR0 === null ? "—" : <AnimatedNumber value={summary.highestR0} format={(n) => n.toFixed(1)} />}
+          </strong>
           <span className={`stat-caption tone-text-${highest.tone}`}>{highest.label}</span>
         </div>
       </section>
 
       <div className="dashboard-grid">
-        <section className="panel">
+        <section className="panel anim-rise" style={{ "--d": "180ms" } as React.CSSProperties}>
           <div className="panel-header">
             <div>
-              <h2 className="panel-title">Tren kasus baru</h2>
-              <p className="panel-subtitle">14 hari terakhir · line listing</p>
+              <h2 className="panel-title"><span className="live-dot live-dot-soft" aria-hidden="true" />Tren kasus baru</h2>
+              <p className="panel-subtitle">14 hari terakhir</p>
             </div>
             <span className="step-indicator">Harian</span>
           </div>
           <div className="chart-wrap">
-            {trend.length === 0 ? (
+            {loading && investigations.length === 0 ? (
+              <div className="chart-empty"><span className="skeleton-line skeleton-chart" /></div>
+            ) : trend.length === 0 ? (
               <div className="chart-empty">Belum ada data line listing.</div>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
@@ -141,18 +143,17 @@ export default function DashboardPage() {
                   <XAxis dataKey="date" tick={{ fill: "#64748b", fontSize: 11 }} axisLine={false} tickLine={false} tickMargin={8} />
                   <YAxis allowDecimals={false} tick={{ fill: "#64748b", fontSize: 11 }} axisLine={false} tickLine={false} width={38} />
                   <Tooltip contentStyle={{ border: "1px solid #e1e7f0", borderRadius: 12, fontSize: 11.5, boxShadow: "0 12px 28px #0f172a16" }} cursor={{ stroke: "#c7d2fe" }} />
-                  <Line type="monotone" dataKey="kasus" name="Kasus baru" stroke="#4f46e5" strokeWidth={2.4} dot={{ r: 3, fill: "#4f46e5", strokeWidth: 0 }} activeDot={{ r: 5, strokeWidth: 2, stroke: "#fff" }} />
+                  <Line type="monotone" dataKey="kasus" name="Kasus baru" stroke="#4f46e5" strokeWidth={2.4} dot={{ r: 3, fill: "#4f46e5", strokeWidth: 0 }} activeDot={{ r: 5, strokeWidth: 2, stroke: "#fff" }} animationDuration={1100} animationEasing="ease-out" />
                 </LineChart>
               </ResponsiveContainer>
             )}
           </div>
         </section>
 
-        <section className="panel population-panel">
+        <section className="panel population-panel anim-rise" style={{ "--d": "260ms" } as React.CSSProperties}>
           <div className="panel-header">
             <div>
               <h2 className="panel-title">Komposisi populasi</h2>
-              <p className="panel-subtitle">Akumulasi data D1</p>
             </div>
             <Link href="/investigasi" className="panel-action" aria-label="Lihat investigasi"><ArrowUpRight size={15} /></Link>
           </div>
@@ -172,19 +173,24 @@ export default function DashboardPage() {
               <div key={item.label} className="pop-row">
                 <span className="pop-dot" style={{ background: item.color }} />
                 <span>{item.label}</span>
-                <strong className="pop-value">{item.value.toLocaleString("id-ID")}</strong>
+                <strong className="pop-value"><AnimatedNumber value={item.value} /></strong>
                 <span className="pop-pct">{populationTotal ? Math.round((item.value / populationTotal) * 100) : 0}%</span>
               </div>
             ))}
           </div>
           <div className="r0-banner">
-            <div><span>R₀ tertinggi · estimasi</span><br /><strong>{summary.highestR0 === null ? "Belum ada" : summary.highestR0.toFixed(2)}</strong></div>
+            <div>
+              <span>R₀ tertinggi</span><br />
+              <strong>{summary.highestR0 === null ? "Belum ada" : <AnimatedNumber value={summary.highestR0} format={(n) => n.toFixed(2)} />}</strong>
+            </div>
             <span className={`r0-badge tone-${highest.tone}`}>{highest.label}</span>
           </div>
         </section>
       </div>
 
-      <InvestigationList investigations={investigations} compact />
+      <div className="anim-rise" style={{ "--d": "340ms" } as React.CSSProperties}>
+        <InvestigationList investigations={investigations} compact />
+      </div>
     </>
   );
 }

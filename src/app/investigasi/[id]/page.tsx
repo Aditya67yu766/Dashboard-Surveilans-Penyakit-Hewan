@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, ArrowUpRight, CheckCircle2, Copy, FileDown, Link2, LockKeyhole, Pencil, ShieldAlert, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, CheckCircle2, Copy, Eye, FileDown, Link2, LockKeyhole, Pencil, ShieldAlert, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
   CartesianGrid,
@@ -23,6 +23,7 @@ import {
 import { apiCreateReportLink, apiDeleteInvestigation, apiRevokeReportLink, apiUpsertInvestigation, notifyInvestigationsChanged } from "@/lib/api";
 import { useInvestigationsStore } from "@/lib/use-investigations";
 import { RecommendationLists } from "@/components/recommendation-lists";
+import { FormDetailSheet } from "@/components/form-detail-sheet";
 
 export default function InvestigationDetailPage() {
   const params = useParams<{ id: string }>();
@@ -30,6 +31,7 @@ export default function InvestigationDetailPage() {
   const searchParams = useSearchParams();
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [formOpen, setFormOpen] = useState(false);
   const { investigations, loading, refresh } = useInvestigationsStore();
   const investigation = investigations.find((item) => item.id === params.id) ?? null;
 
@@ -125,6 +127,7 @@ export default function InvestigationDetailPage() {
         </div>
         <div className="heading-actions">
           <Link className="button button-secondary" href="/investigasi"><ArrowLeft size={14} /> Kembali</Link>
+          <button className="button button-secondary" onClick={() => setFormOpen(true)}><Eye size={14} /> Lihat isian</button>
           {!validated && <Link className="button button-primary" href={`/investigasi/baru?id=${investigation.id}`}><Pencil size={14} /> Lanjutkan draft</Link>}
           {validated && <Link className="button button-primary" href={`/investigasi/${investigation.id}/laporan`}><FileDown size={14} /> Cetak / PDF</Link>}
         </div>
@@ -189,7 +192,7 @@ export default function InvestigationDetailPage() {
       </div>
 
       <section className="panel" style={{ marginTop: 16 }}>
-        <div className="panel-header"><div><h2 className="panel-title">Ringkasan formulir</h2><p className="panel-subtitle">Informasi dari bagian A–N yang telah diisi</p></div></div>
+        <div className="panel-header"><div><h2 className="panel-title">Ringkasan formulir</h2><p className="panel-subtitle">Informasi dari bagian A–N yang telah diisi</p></div><button className="panel-action" onClick={() => setFormOpen(true)}>Buka semua isian <ArrowUpRight size={13} /></button></div>
         <div className="form-body">
           <div className="detail-grid">
             <Detail label="Jenis investigasi" value={f.jenis_investigasi} />
@@ -218,6 +221,8 @@ export default function InvestigationDetailPage() {
         {validated ? <button className="button button-secondary" onClick={archive}><LockKeyhole size={13} /> Arsipkan</button> : <span />}
         <button className="button button-danger button-small" onClick={remove}><Trash2 size={13} /> Hapus investigasi</button>
       </div>
+
+      <FormDetailSheet investigation={investigation} open={formOpen} onClose={() => setFormOpen(false)} />
     </>
   );
 }

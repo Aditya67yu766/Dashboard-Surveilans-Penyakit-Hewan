@@ -17,7 +17,7 @@ import { signOut, useSession } from "next-auth/react";
 import { NotificationBell } from "@/components/notification-bell";
 
 const navigation = [
-  { href: "/", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/investigasi", label: "Investigasi", icon: ClipboardList },
   { href: "/kirim-laporan", label: "Kirim laporan", icon: Mail },
   { href: "/analitik", label: "Analitik", icon: ChartSpline },
@@ -55,7 +55,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="workspace-label">MENU</div>
         <nav className="side-nav" aria-label="Navigasi utama">
           {navigation.map(({ href, label, icon: Icon }) => {
-            const active = href === "/" ? pathname === "/" : pathname === href || (href === "/investigasi" && pathname.startsWith("/investigasi/"));
+            const active = href === "/dashboard" ? pathname === "/dashboard" : pathname === href || (href === "/investigasi" && pathname.startsWith("/investigasi/"));
             return (
               <Link key={href} href={href} onClick={() => setMobileOpen(false)} className={`nav-link ${active ? "nav-link-active" : ""}`}>
                 <Icon size={17} strokeWidth={active ? 2.2 : 1.9} />
@@ -101,7 +101,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 }
 
 function pageLabel(pathname: string) {
-  if (pathname === "/") return "Dashboard";
+  if (pathname === "/dashboard") return "Dashboard";
   if (pathname === "/analitik") return "Analitik investigasi";
   if (pathname === "/investigasi/baru") return "Formulir investigasi";
   if (pathname.startsWith("/investigasi/")) return "Detail investigasi";

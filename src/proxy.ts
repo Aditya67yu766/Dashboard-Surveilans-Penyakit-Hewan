@@ -10,9 +10,12 @@ export default auth((request) => {
   if (pathname.startsWith("/laporan/")) return NextResponse.next();
   if (pathname.startsWith("/api/reports/") && pathname !== "/api/reports/send") return NextResponse.next();
 
+  // Halaman depan selalu login, termasuk saat sesi masih aktif.
+  if (pathname === "/") return NextResponse.redirect(new URL("/login", request.url));
+
   if (pathname === "/login") {
-    if (!isLoggedIn) return NextResponse.next();
-    return NextResponse.redirect(new URL(mustChangePassword ? "/ganti-password" : "/", request.url));
+    if (isLoggedIn && mustChangePassword) return NextResponse.redirect(new URL("/ganti-password", request.url));
+    return NextResponse.next();
   }
 
   if (!isLoggedIn) {
@@ -25,12 +28,14 @@ export default auth((request) => {
   }
 
   if (!mustChangePassword && pathname === "/ganti-password") {
-    return NextResponse.redirect(new URL("/", request.url));
+    return NextResponse.redirect(new URL("/dashboard", request.url));
   }
 
   return NextResponse.next();
 });
 
 export const config = {
-  matcher: ["/((?!api/auth|_next/static|_next/image|favicon.ico|logo-bv-lampung.png).*)"],
+  // Jangan jalankan middleware untuk aset statis (gambar, font, ikon, dll.)
+  // agar file di /public tidak ikut dialihkan ke halaman login.
+  matcher: ["/((?!api/auth|_next/static|_next/image|favicon.ico|.*\\.(?:png|jpe?g|gif|svg|webp|ico|txt|xml|woff2?|ttf|otf)$).*)"],
 };

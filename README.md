@@ -112,7 +112,8 @@ Setelah migrasi berhasil, atur `ADMIN_EMAIL`, `ADMIN_PASSWORD`, dan opsional `AD
 
 ## Struktur utama
 
-- `src/app/page.tsx` — dashboard.
+- `src/app/page.tsx` — halaman depan yang selalu mengarahkan ke `/login`.
+- `src/app/dashboard/page.tsx` — dashboard setelah login.
 - `src/app/investigasi/` — daftar, formulir, dan detail investigasi.
 - `src/app/laporan/[token]/page.tsx` — laporan eksternal read-only.
 - `src/app/kirim-laporan/page.tsx` — komposer email laporan dengan pratinjau.

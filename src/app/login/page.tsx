@@ -23,7 +23,7 @@ export default function LoginPage() {
         setError("Email atau kata sandi tidak sesuai, atau akun sedang dikunci sementara.");
         return;
       }
-      router.replace("/");
+      router.replace("/dashboard");
       router.refresh();
     } catch {
       setError("Login belum dapat diproses. Periksa koneksi database dan coba lagi.");
@@ -37,6 +37,7 @@ export default function LoginPage() {
       <span className="auth-orb auth-orb-1" aria-hidden="true" />
       <span className="auth-orb auth-orb-2" aria-hidden="true" />
       <span className="auth-orb auth-orb-3" aria-hidden="true" />
+      <span className="auth-sheen" aria-hidden="true" />
 
       <section className="auth-card">
         <div className="auth-brand">

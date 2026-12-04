@@ -130,6 +130,12 @@ function NewInvestigationForm() {
           <div className="eyebrow"><span className="live-dot" aria-hidden="true" />Formulir digital · A–N</div>
           <h1>{searchParams.has("id") ? "Lanjutkan investigasi" : "Investigasi baru"}</h1>
           <p>Nomor formulir <strong>{investigation.nomorFormulir}</strong> · Simpan sebagai draft kapan saja dan lanjutkan nanti.</p>
+          <div className="record-meta">
+            <Clock3 size={12} />
+            <span>Diinput {formatRecordTime(investigation.createdAt)}</span>
+            <span className="record-meta-sep" aria-hidden="true">·</span>
+            <span>Terakhir diperbarui {formatRecordTime(investigation.updatedAt)}</span>
+          </div>
         </div>
         <div className="heading-actions">
           <button className="button button-secondary" onClick={saveDraft}><Save size={14} />{saved ? "Tersimpan" : "Simpan draft"}</button>
@@ -403,4 +409,11 @@ function formatDate(value: string) {
     year: "numeric",
     timeZone: "UTC",
   }).format(new Date(`${value}T00:00:00Z`));
+}
+
+function formatRecordTime(iso?: string) {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  return new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(date);
 }

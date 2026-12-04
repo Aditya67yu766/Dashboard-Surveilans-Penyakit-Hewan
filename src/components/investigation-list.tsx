@@ -122,7 +122,7 @@ export function InvestigationList({
                 <th>Lokasi</th>
                 <th>Populasi terdampak</th>
                 <th>Status laporan</th>
-                <th>Diperbarui</th>
+                <th>Terakhir diperbarui</th>
                 <th aria-label="Aksi" />
               </tr>
             </thead>
@@ -136,13 +136,13 @@ export function InvestigationList({
                   <tr key={investigation.id} className="row-anim" style={{ "--i": Math.min(index, 10) } as React.CSSProperties}>
                     <td>
                       <Link href={`/investigasi/${investigation.id}`} className="table-link">{investigation.nomorFormulir}<ArrowUpRight size={12} /></Link>
-                      <div className="table-secondary">Dibuat {new Intl.DateTimeFormat("id-ID", { dateStyle: "medium" }).format(new Date(investigation.createdAt))}</div>
+                      <div className="table-secondary">Dibuat {new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(investigation.createdAt))}</div>
                     </td>
                     <td><span className="table-primary">{String(fields.diagnosis_kerja || fields.penyakit_dicurigai_awal || "Belum ditentukan")}</span><div className="table-secondary">{String(fields.status_kasus || "suspek")}</div></td>
                     <td>{location || "Lokasi belum diisi"}</td>
                     <td>{sick.toLocaleString("id-ID")} sakit</td>
                     <td><span className={`status-badge status-${investigation.status}`}>{statusNames[investigation.status]}</span></td>
-                    <td>{new Intl.DateTimeFormat("id-ID", { dateStyle: "medium" }).format(new Date(investigation.updatedAt))}</td>
+                    <td>{new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(investigation.updatedAt))}</td>
                     <td>
                       <div className="row-actions">
                         <button className="icon-button" aria-label={`Lihat isian ${investigation.nomorFormulir}`} title="Lihat isian formulir" onClick={() => setPreview(investigation)}><Eye size={15} /></button>

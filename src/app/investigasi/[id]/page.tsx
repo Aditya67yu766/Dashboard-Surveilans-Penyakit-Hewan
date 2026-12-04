@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, ArrowUpRight, CheckCircle2, Copy, Eye, FileDown, Link2, LockKeyhole, Pencil, ShieldAlert, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, CheckCircle2, Clock3, Copy, Eye, FileDown, Link2, LockKeyhole, Pencil, ShieldAlert, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
   CartesianGrid,
@@ -124,6 +124,12 @@ export default function InvestigationDetailPage() {
           <div className="eyebrow"><Link href="/investigasi">Investigasi</Link> / Detail</div>
           <h1>{String(f.diagnosis_kerja || f.penyakit_dicurigai_awal || "Investigasi penyakit")}</h1>
           <p>{investigation.nomorFormulir} · {[location, f.pemilik_nama].filter(Boolean).join(" · ") || "Lokasi belum diisi"}</p>
+          <div className="record-meta">
+            <Clock3 size={12} />
+            <span>Diinput {formatRecordTime(investigation.createdAt)}</span>
+            <span className="record-meta-sep" aria-hidden="true">·</span>
+            <span>Terakhir diperbarui {formatRecordTime(investigation.updatedAt)}</span>
+          </div>
         </div>
         <div className="heading-actions">
           <Link className="button button-secondary" href="/investigasi"><ArrowLeft size={14} /> Kembali</Link>
@@ -225,6 +231,13 @@ export default function InvestigationDetailPage() {
       <FormDetailSheet investigation={investigation} open={formOpen} onClose={() => setFormOpen(false)} />
     </>
   );
+}
+
+function formatRecordTime(iso?: string) {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  return new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(date);
 }
 
 function DetailMetric({ label, value, caption }: { label: string; value: string; caption: string }) {

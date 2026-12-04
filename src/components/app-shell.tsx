@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Bell,
   ChartSpline,
   ClipboardList,
   LayoutDashboard,
@@ -15,6 +14,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { signOut, useSession } from "next-auth/react";
+import { NotificationBell } from "@/components/notification-bell";
 
 const navigation = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
@@ -66,11 +66,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </nav>
 
         <div className="sidebar-bottom">
-          <div className="profile">
-            <div className="avatar">{initials}</div>
-            <div className="profile-copy"><strong>{session?.user.name ?? "Pengguna BVET"}</strong><span>{session?.user.role ?? "Sesi aktif"}</span></div>
-            <button className="icon-button profile-logout" aria-label="Keluar" title="Keluar" onClick={() => signOut({ redirectTo: "/login" })}><LogOut size={15} /></button>
-          </div>
+          <button
+            type="button"
+            className="sidebar-logout"
+            onClick={() => signOut({ redirectTo: "/login" })}
+          >
+            <LogOut size={14} />
+            <span>Keluar</span>
+          </button>
         </div>
       </aside>
 
@@ -84,16 +87,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           </div>
           <div className="topbar-actions">
-            <Link
-              href="/kirim-laporan"
-              className={`topbar-send${pathname === "/kirim-laporan" ? " active" : ""}`}
-              aria-label="Kirim laporan ke email"
-              title="Kirim laporan ke email"
-            >
-              <Mail size={15} />
-              <span>Kirim laporan</span>
-            </Link>
-            <button className="icon-button notification-button" aria-label="Notifikasi"><Bell size={18} /><i /></button>
+            <NotificationBell />
             <div className="topbar-user">
               <div className="topbar-avatar">{initials}</div>
               <span className="topbar-name">{session?.user.name ?? "Pengguna BVET"}</span>

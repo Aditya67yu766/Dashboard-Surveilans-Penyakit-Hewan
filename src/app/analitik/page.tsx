@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowUpRight, ChartSpline, ChevronDown } from "lucide-react";
+import { ArrowUpRight, ChartSpline } from "lucide-react";
 import { useMemo, useState } from "react";
 import { InvestigationInsights } from "@/components/investigation-insights";
+import { InvestigationPicker } from "@/components/investigation-picker";
 import { useInvestigationsStore } from "@/lib/use-investigations";
 import type { Investigation } from "@/lib/investigations";
 
@@ -35,15 +36,7 @@ export default function AnalyticsPage() {
         <div className="analytics-toolbar anim-rise" style={{ "--d": "70ms" } as React.CSSProperties}>
           <div className="analytics-toolbar-main">
             <span className="analytics-caption">Investigasi</span>
-            <label className="insight-picker">
-              <span className="visually-hidden">Pilih investigasi</span>
-              <select value={selected.id} onChange={(event) => setSelectedId(event.target.value)}>
-                {options.map((item) => (
-                  <option key={item.id} value={item.id}>{optionLabel(item)}</option>
-                ))}
-              </select>
-              <ChevronDown size={14} />
-            </label>
+            <InvestigationPicker options={options} value={selected.id} onChange={setSelectedId} />
             <span className={`status-badge status-${selected.status}`}>{statusLabel(selected.status)}</span>
           </div>
           <Link className="button button-secondary analytics-open" href={`/investigasi/${selected.id}`}>
@@ -68,23 +61,8 @@ export default function AnalyticsPage() {
   );
 }
 
-function optionLabel(item: Investigation) {
-  const diagnosis = text(item.fields.diagnosis_kerja);
-  const status = text(item.fields.status_kasus);
-  const suffix = diagnosis !== "—" ? diagnosis : status !== "—" ? status : "Draft";
-  const draft = item.status === "draft" ? " (draft)" : "";
-  return `${item.nomorFormulir || "Investigasi"} — ${suffix}${draft}`;
-}
-
 function statusLabel(status: Investigation["status"]) {
   if (status === "validated") return "Tervalidasi";
   if (status === "archived") return "Diarsipkan";
   return "Draft";
-}
-
-function text(value: Investigation["fields"][string] | undefined) {
-  if (Array.isArray(value)) return value.join(", ") || "—";
-  if (value === true) return "Ya";
-  if (value === false || value === undefined || value === null || value === "") return "—";
-  return String(value);
 }

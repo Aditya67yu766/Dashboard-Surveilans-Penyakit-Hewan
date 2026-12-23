@@ -2,6 +2,9 @@ import { NextResponse } from "next/server";
 import { deleteInvestigation, getInvestigation, RepositoryError, upsertInvestigation, type UpsertInvestigationInput } from "@/db/repository";
 
 export const dynamic = "force-dynamic";
+// Simpan/validasi mengirim payload besar dan menulis banyak baris;
+// beri waktu lebih dari batas default Vercel agar tidak 504.
+export const maxDuration = 60;
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {

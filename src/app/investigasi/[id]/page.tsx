@@ -65,7 +65,6 @@ export default function InvestigationDetailPage() {
     try {
       await apiUpsertInvestigation(next);
       notifyInvestigationsChanged();
-      refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal menyimpan perubahan.");
     }
@@ -80,7 +79,6 @@ export default function InvestigationDetailPage() {
     try {
       const updated = await apiCreateReportLink(investigation.id);
       notifyInvestigationsChanged();
-      refresh();
       const token = updated.shareToken;
       if (!token) throw new Error("Token tidak dikembalikan server.");
       const link = `${window.location.origin}/laporan/${token}`;

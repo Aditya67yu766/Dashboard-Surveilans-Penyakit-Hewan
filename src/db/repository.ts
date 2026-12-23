@@ -234,7 +234,7 @@ export async function upsertInvestigation(input: UpsertInvestigationInput, idOve
   const saved = await getInvestigation(id);
   if (!saved) throw new RepositoryError("Gagal memuat ulang investigasi.", 500);
   await recomputeCaseCalculations(saved);
-  return (await getInvestigation(id)) ?? saved;
+  return saved;
 }
 
 export async function deleteInvestigation(id: string): Promise<boolean> {
@@ -276,12 +276,11 @@ export async function getPublicReport(token: string): Promise<Investigation | nu
   if (!link || link.isRevoked || link.expiresAt.getTime() <= Date.now()) return null;
   const investigation = await getInvestigation(link.investigationId);
   if (!investigation || investigation.status !== "validated") return null;
-  await db
+  const [updatedLink] = await db
     .update(reportLinks)
     .set({ viewCount: sql`${reportLinks.viewCount} + 1`, lastViewedAt: new Date() })
-    .where(eq(reportLinks.id, link.id));
-  // Sertakan view count terbaru.
-  const [updatedLink] = await db.select().from(reportLinks).where(eq(reportLinks.id, link.id)).limit(1);
+    .where(eq(reportLinks.id, link.id))
+    .returning();
   const share = shareFrom([updatedLink ?? link]);
   return { ...investigation, ...share };
 }

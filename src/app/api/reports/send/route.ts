@@ -10,6 +10,8 @@ import {
 import { buildReportPdf } from "@/lib/report-pdf";
 
 export const dynamic = "force-dynamic";
+// Pembuatan PDF dan pengiriman email bisa memakan waktu.
+export const maxDuration = 60;
 
 export async function GET(request: Request) {
   const url = new URL(request.url);

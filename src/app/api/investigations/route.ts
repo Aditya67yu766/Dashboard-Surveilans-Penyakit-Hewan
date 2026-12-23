@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { listInvestigations, RepositoryError, upsertInvestigation, type UpsertInvestigationInput } from "@/db/repository";
 
 export const dynamic = "force-dynamic";
+// Daftar memuat seluruh investigasi + tabel formulir (payload besar).
+export const maxDuration = 60;
 
 export async function GET() {
   try {

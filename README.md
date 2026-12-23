@@ -26,7 +26,7 @@ npm run build
 
 - Dashboard dan daftar investigasi dengan filter status dan pencarian.
 - Wizard formulir Bagian A–N, termasuk populasi per spesies dan tabel berulang untuk line listing, riwayat, pemeriksaan, spesimen, lalu lintas, tindakan, dan pengesahan.
-- Penyimpanan draft dan data investigasi di database PostgreSQL (Neon) via API `/api/investigations`.
+- Penyimpanan draft dan data investigasi di database PostgreSQL (Supabase) via API `/api/investigations`.
 - Kalkulasi morbiditas, mortalitas, CFR, estimasi R₀, dan simulasi SIR 30 hari.
 - Rekomendasi jangka pendek dan panjang yang dibuat otomatis dari status kasus, jumlah kasus/kematian, hasil laboratorium, faktor risiko/pergerakan, vaksinasi, dan paparan manusia. Rekomendasi ditampilkan langsung di formulir dan laporan, bukan ditulis atau diterapkan manual.
 - Validasi checklist sebelum laporan dapat disahkan, termasuk konsistensi jumlah hewan dan tanggal.
@@ -35,21 +35,26 @@ npm run build
 
 ## Batasan prototipe
 
-Ini belum merupakan sistem produksi. Data investigasi disimpan di database PostgreSQL (Neon) dan disinkronkan antar perangkat, tetapi belum dicadangkan. Login internal dengan role admin/petugas dan proteksi API sudah aktif; manajemen pengguna, audit log, unggah file ke object storage, peta, dan alur tanda tangan digital belum tersedia. Link laporan read-only berbasis token dapat dibuka di perangkat mana pun selama masa berlaku dan belum dicabut. Jangan gunakan data pribadi/sensitif atau membagikan tautan sebagai laporan resmi.
+Ini belum merupakan sistem produksi. Data investigasi disimpan di database PostgreSQL (Supabase) dan disinkronkan antar perangkat, tetapi belum dicadangkan. Login internal dengan role admin/petugas dan proteksi API sudah aktif; manajemen pengguna, audit log, unggah file ke object storage, peta, dan alur tanda tangan digital belum tersedia. Link laporan read-only berbasis token dapat dibuka di perangkat mana pun selama masa berlaku dan belum dicabut. Jangan gunakan data pribadi/sensitif atau membagikan tautan sebagai laporan resmi.
 
-Drizzle ORM, driver Neon, konfigurasi, skema PostgreSQL, API `/api/investigations`, dan penyimpanan formulir ke Neon sudah aktif.
+Drizzle ORM, driver `postgres.js`, konfigurasi, skema PostgreSQL, API `/api/investigations`, dan penyimpanan formulir ke Supabase sudah aktif.
 
-## Neon PostgreSQL + Drizzle
+## Supabase PostgreSQL + Drizzle
 
-`DATABASE_URL` disimpan di `.env.local` (file ini diabaikan Git). Perintah Drizzle:
+`DATABASE_URL` disimpan di `.env.local` (file ini diabaikan Git). Ambil dari dashboard Supabase: **Connect** → connection string.
+
+- **Untuk aplikasi (termasuk Vercel):** gunakan **Transaction pooler** (host `...pooler.supabase.com`, port `6543`) sebagai `DATABASE_URL`. Driver sudah disetel `prepare: false` agar kompatibel dengan pooler.
+- **Untuk migrasi/seed/studio:** gunakan **Session pooler** atau koneksi langsung (port `5432`) sebagai `DIRECT_URL`; jika `DIRECT_URL` kosong, migrasi memakai `DATABASE_URL`.
 
 ```powershell
 npm run db:generate # buat file migrasi lokal dari skema
-npm run db:migrate  # terapkan migrasi ke Neon
+npm run db:migrate  # terapkan migrasi ke Supabase
 npm run db:studio   # buka Drizzle Studio
 ```
 
-`db:generate` hanya menghasilkan SQL lokal. `db:migrate` mengubah database Neon; jalankan setelah meninjau migrasi di folder `drizzle/`. Migrasi belum dijalankan otomatis. Jangan commit atau bagikan connection string. Laporan cetak menggunakan fitur print browser, bukan PDF server-side. Estimasi R₀/SIR bersifat ilustratif dan bukan diagnosis atau prediksi resmi.
+`db:generate` hanya menghasilkan SQL lokal. `db:migrate` mengubah database Supabase; jalankan setelah meninjau migrasi di folder `drizzle/`. Migrasi belum dijalankan otomatis. Jangan commit atau bagikan connection string. Laporan cetak menggunakan fitur print browser, bukan PDF server-side. Estimasi R₀/SIR bersifat ilustratif dan bukan diagnosis atau prediksi resmi.
+
+Untuk memindahkan data dari database lama, isi `SOURCE_DATABASE_URL` (database lama) di `.env.local` lalu jalankan `npm run db:copy` (skrip melewati baris yang sudah ada, urutan mengikuti foreign key).
 
 Rekomendasi otomatis merupakan alat bantu keputusan berbasis data yang diisi; hasilnya harus ditinjau dokter hewan atau otoritas terkait dan bukan diagnosis atau instruksi untuk menjalankan tindakan tanpa pengawasan.
 
@@ -112,12 +117,14 @@ Setelah migrasi berhasil, atur `ADMIN_EMAIL`, `ADMIN_PASSWORD`, dan opsional `AD
 
 ## Deploy ke Vercel
 
-Aplikasi sudah siap untuk Vercel: Next.js, driver database Neon HTTP (serverless), dan tidak ada penulisan ke filesystem. Tidak perlu `vercel.json` karena Vercel mendeteksi Next.js otomatis.
+Aplikasi sudah siap untuk Vercel: Next.js, driver `postgres.js` yang kompatibel serverless, dan tidak ada penulisan ke filesystem. Tidak perlu `vercel.json` karena Vercel mendeteksi Next.js otomatis.
 
-### 1. Siapkan database Neon
+### 1. Siapkan database Supabase
 
-1. Buat project di [neon.tech](https://neon.tech), lalu salin connection string PostgreSQL-nya (disarankan yang **pooled**).
-2. Di komputer lokal, isi `DATABASE_URL` di `.env.local`, lalu terapkan migrasi:
+1. Buat project di [supabase.com](https://supabase.com), lalu buka **Connect** dan salin connection string PostgreSQL.
+   - Untuk aplikasi/Vercel: **Transaction pooler** (port `6543`).
+   - Untuk migrasi: **Session pooler** atau direct connection (port `5432`).
+2. Di komputer lokal, isi `DATABASE_URL` (port `6543`) dan `DIRECT_URL` (port `5432`) di `.env.local`, lalu terapkan migrasi:
    ```powershell
    npm run db:migrate
    ```
@@ -126,6 +133,7 @@ Aplikasi sudah siap untuk Vercel: Next.js, driver database Neon HTTP (serverless
    npm run db:seed-admin
    ```
    Setelah berhasil, hapus `ADMIN_PASSWORD` dari `.env.local`.
+4. Jika punya data lama, pindahkan dengan `pg_dump` dari database lama lalu `psql` ke Supabase.
 
 Jangan menjalankan migrasi/seed otomatis saat build Vercel: build bisa berjalan berkali-kali (preview + production) dan tidak boleh mengubah database.
 
@@ -144,7 +152,7 @@ Di **Project → Settings → Environment Variables**, tambahkan variabel beriku
 
 | Variabel | Wajib | Keterangan |
 | --- | --- | --- |
-| `DATABASE_URL` | Ya | Connection string Neon |
+| `DATABASE_URL` | Ya | Connection string Supabase (Transaction pooler, port `6543`) |
 | `AUTH_SECRET` | Ya | Rahasia Auth.js, buat dengan `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"` |
 | `NEXT_PUBLIC_APP_URL` | Ya | URL publik aplikasi, mis. `https://nama-proyek.vercel.app` (bukan `localhost`) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Tidak | Untuk kirim email laporan (lihat bagian Email laporan) |
@@ -179,7 +187,7 @@ Klik **Deploy**. Setelah selesai:
 - **`DATABASE_URL is missing`** → variabel belum diisi atau belum di-redeploy setelah diisi.
 - **Tautan laporan mengarah ke localhost** → `NEXT_PUBLIC_APP_URL` salah/kosong; perbaiki lalu redeploy.
 - **Email gagal terkirim** → `SMTP_FROM`/`REPORT_EMAIL_FROM` harus alamat yang sudah diverifikasi di penyedia email; untuk Gmail gunakan App Password.
-- **Tabel tidak ditemukan** → migrasi belum dijalankan ke database Neon yang dipakai Vercel (`npm run db:migrate`).
+- **Tabel tidak ditemukan** → migrasi belum dijalankan ke database Supabase yang dipakai Vercel (`npm run db:migrate`).
 
 ## Struktur utama
 

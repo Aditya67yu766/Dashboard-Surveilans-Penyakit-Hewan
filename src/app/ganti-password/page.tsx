@@ -3,6 +3,7 @@
 import { signOut } from "next-auth/react";
 import { useState } from "react";
 import { KeyRound, ShieldCheck } from "lucide-react";
+import { clearInvestigationSessionDrafts } from "@/lib/session-drafts";
 
 export default function ChangePasswordPage() {
   const [currentPassword, setCurrentPassword] = useState("");
@@ -36,6 +37,14 @@ export default function ChangePasswordPage() {
           ? result.error
           : "Kata sandi tidak dapat diperbarui.";
         setError(message);
+        return;
+      }
+      try {
+        clearInvestigationSessionDrafts();
+      } catch (cleanupError) {
+        setError(cleanupError instanceof Error
+          ? `Kata sandi berhasil diperbarui, tetapi draft otomatis belum dapat dihapus: ${cleanupError.message}`
+          : "Kata sandi berhasil diperbarui, tetapi draft otomatis belum dapat dihapus.");
         return;
       }
       await signOut({ redirectTo: "/login" });

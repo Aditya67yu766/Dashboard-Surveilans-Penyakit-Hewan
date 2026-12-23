@@ -45,6 +45,7 @@ import {
   type Investigation,
 } from "@/lib/investigations";
 import { useInvestigationsStore } from "@/lib/use-investigations";
+import { formatWibDate, formatWibDateTime } from "@/lib/datetime";
 import { ReportPicker } from "@/components/report-picker";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -519,7 +520,6 @@ export default function SendReportPage() {
                     <div><span>Lokasi</span><strong>{location}</strong></div>
                     <div><span>Pemilik</span><strong>{text(selected.fields.pemilik_nama, "—")}</strong></div>
                   </div>
-                  <span className="send-mail-cta">Lihat laporan lengkap <ArrowUpRight size={12} /></span>
                   {includePdf && (
                     <div className="send-mail-attachment">
                       <span className="send-mail-attachment-icon"><FileText size={13} /></span>
@@ -529,7 +529,6 @@ export default function SendReportPage() {
                       </span>
                     </div>
                   )}
-                  <p className="send-mail-foot">Tautan read-only berlaku 30 hari. Jangan teruskan kepada pihak yang tidak berkepentingan.</p>
                 </div>
               </div>
             </>
@@ -603,7 +602,7 @@ export default function SendReportPage() {
                             {outcomeIcon(item.outcome)}
                             {outcomeLabel(item.outcome)}
                           </span>
-                          <span className="send-history-time" title={new Date(item.createdAt).toLocaleString("id-ID")}>
+                          <span className="send-history-time" title={formatWibDateTime(item.createdAt)}>
                             <Clock3 size={11} />
                             {formatSendTime(item.createdAt)}
                           </span>
@@ -717,5 +716,5 @@ function formatSendTime(value: string) {
   if (diff < hour) return `${Math.round(diff / minute)} mnt lalu`;
   if (diff < day) return `${Math.round(diff / hour)} jam lalu`;
   if (diff < day * 7) return `${Math.round(diff / day)} hari lalu`;
-  return new Intl.DateTimeFormat("id-ID", { day: "2-digit", month: "short", year: "numeric" }).format(date);
+  return formatWibDate(date);
 }

@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { useParams } from "next/navigation";
 import { Activity, FileDown, ShieldAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { apiGetPublicReport } from "@/lib/api";
-import { generateRecommendations, getEpidemiology, type Investigation } from "@/lib/investigations";
+import { fieldSelectionValues, formatAttachmentSize, generateRecommendations, getEpidemiology, isImageAttachment, isZoonosisCase, parseAttachments, textListValues, type Investigation } from "@/lib/investigations";
 import { RecommendationLists } from "@/components/recommendation-lists";
 
 export default function PublicReportPage() {
@@ -53,9 +54,16 @@ export default function PublicReportPage() {
   const f = investigation.fields;
   const totals = getEpidemiology(investigation);
   const recommendations = generateRecommendations(investigation);
+  const zoonosisCase = isZoonosisCase(investigation);
   const location = [f.desa, f.kecamatan, f.kabupaten, f.provinsi].filter(Boolean).join(", ");
   const fieldValue = (key: string) => {
-    const value = f[key];
+    const value = key === "pemilik_nama"
+      ? textListValues(f.pemilik_nama)
+      : key === "tipe_lokasi"
+        ? fieldSelectionValues(f, "tipe_lokasi", "tipe_lokasi_lain")
+        : key === "kondisi_lingkungan"
+          ? fieldSelectionValues(f, "kondisi_lingkungan", "kondisi_lingkungan_lain")
+          : f[key];
     return Array.isArray(value) ? value.join(", ") : value === true ? "Ya" : value === false || value === undefined || value === "" ? "—" : String(value);
   };
 
@@ -101,14 +109,60 @@ export default function PublicReportPage() {
         <h3>5. Diagnosis & laboratorium</h3>
         <p>Diagnosis kerja: {fieldValue("diagnosis_kerja")}. Diagnosis banding: {fieldValue("diagnosis_banding")}. Definisi kasus: {fieldValue("definisi_kasus")}. Ringkasan hasil laboratorium: {fieldValue("hasil_lab")}.</p>
         <h3>6. Zoonosis & kesehatan masyarakat</h3>
-        <p>Jumlah orang kontak: {fieldValue("zoonosis_kontak_orang")}. Orang bergejala: {fieldValue("zoonosis_orang_bergejala")}. Tindak lanjut: {fieldValue("zoonosis_tindak_lanjut")}.</p>
+        {zoonosisCase ? (
+          <p>Jumlah orang kontak: {fieldValue("zoonosis_kontak_orang")}. Orang bergejala: {fieldValue("zoonosis_orang_bergejala")}. Tindak lanjut: {fieldValue("zoonosis_tindak_lanjut")}.</p>
+        ) : (
+          <p>Bagian ini dilewati karena kasus tidak dikategorikan sebagai zoonosis.</p>
+        )}
         <h3>7. Tindakan & rekomendasi otomatis</h3>
         <p>Tindakan yang dilakukan: {fieldValue("tindakan")}.</p>
         <RecommendationLists recommendations={recommendations} />
-        <h3>8. Pengesahan</h3>
-        <p>Laporan divalidasi pada {investigation.validatedAt ? new Intl.DateTimeFormat("id-ID", { dateStyle: "long" }).format(new Date(investigation.validatedAt)) : "—"}. Ketua tim: {fieldValue("ketua_tim_nama")} · {fieldValue("ketua_tim_jabatan")} · {fieldValue("ketua_tim_instansi")}.</p>
+        <h3>8. Lampiran foto / sketsa</h3>
+        <p>Keterangan: {fieldValue("lampiran_catatan")}</p>
+        <PublicAttachmentSection value={f.lampiran_foto} />
+        <h3>9. Pengesahan</h3>
+        <p>Laporan divalidasi pada {formatValidatedAt(investigation.validatedAt)}. Ketua tim: {fieldValue("ketua_tim_nama")} · {fieldValue("ketua_tim_jabatan")} · {fieldValue("ketua_tim_instansi")}.</p>
         <p className="field-hint">*Estimasi R₀ dan simulasi epidemiologi bersifat ilustratif, bergantung pada parameter input, dan bukan pengganti konfirmasi diagnostik maupun penilaian epidemiolog.</p>
       </article>
+    </div>
+  );
+}
+
+function formatValidatedAt(value?: string) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return new Intl.DateTimeFormat("id-ID", { dateStyle: "long", timeZone: "Asia/Jakarta" }).format(date);
+}
+
+function PublicAttachmentSection({ value }: { value: unknown }) {
+  const files = parseAttachments(typeof value === "string" ? value : undefined);
+  if (files.length === 0) {
+    return <p className="field-hint">Tidak ada lampiran foto / sketsa.</p>;
+  }
+  return (
+    <div className="attachment-grid" style={{ marginTop: 10 }}>
+      {files.map((file, index) => (
+        <div key={`${file.name}-${index}`} className="attachment-card">
+          {isImageAttachment(file) ? (
+            <a href={file.dataUrl} target="_blank" rel="noreferrer" download={file.name}>
+              <Image className="attachment-preview" src={file.dataUrl} alt={file.name} width={800} height={600} unoptimized />
+            </a>
+          ) : (
+            <a className="attachment-doc" href={file.dataUrl} target="_blank" rel="noreferrer" download={file.name}>
+              <span className="attachment-doc-badge">PDF</span>
+              <span style={{ fontSize: 12, color: "#64748b" }}>Dokumen lampiran</span>
+            </a>
+          )}
+          <div className="attachment-body">
+            <div style={{ minWidth: 0 }}>
+              <div className="attachment-name" title={file.name}>{file.name}</div>
+              <div className="attachment-meta">{formatAttachmentSize(file.size)} · {isImageAttachment(file) ? "Foto / sketsa" : "Dokumen PDF"}</div>
+            </div>
+            <a className="attachment-open" href={file.dataUrl} download={file.name} target="_blank" rel="noreferrer">Buka</a>
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

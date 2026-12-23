@@ -16,8 +16,10 @@ import {
 import { InvestigationList } from "@/components/investigation-list";
 import {
   getEpidemiology,
+  getNewCaseTrend,
   isZoonosisAlert,
   severityForR0,
+  type NewCaseTrendPoint,
 } from "@/lib/investigations";
 import { useInvestigationsStore } from "@/lib/use-investigations";
 
@@ -51,22 +53,11 @@ export default function DashboardPage() {
 
   const populationTotal = population.healthy + population.sick + population.dead + population.culled;
 
-  const trend = useMemo(() => {
-    const days = new Map<string, number>();
-    for (const investigation of investigations) {
-      for (const row of investigation.tables.line_listing ?? []) {
-        if (!row.tgl_sakit) continue;
-        days.set(row.tgl_sakit, (days.get(row.tgl_sakit) ?? 0) + 1);
-      }
-    }
-    return [...days.entries()]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .slice(-14)
-      .map(([date, cases]) => ({
-        date: new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short" }).format(new Date(`${date}T12:00:00`)),
-        kasus: cases,
-      }));
-  }, [investigations]);
+  const trend = useMemo(() => getNewCaseTrend(investigations), [investigations]);
+  const trendTotal = trend.reduce((total, point) => total + point.kasus, 0);
+  const trendRange = trend.length
+    ? `${trend[0].label} – ${trend[trend.length - 1].label} ${trend[trend.length - 1].date.slice(0, 4)}`
+    : "14 hari terakhir";
 
   const highest = severityForR0(summary.highestR0);
   const zoonosisAlerts = investigations.filter(isZoonosisAlert);
@@ -127,27 +118,38 @@ export default function DashboardPage() {
           <div className="panel-header">
             <div>
               <h2 className="panel-title"><span className="live-dot live-dot-soft" aria-hidden="true" />Tren kasus baru</h2>
-              <p className="panel-subtitle">14 hari terakhir</p>
+              <p className="panel-subtitle">Harian · berdasarkan tanggal sakit · {trendRange}</p>
             </div>
-            <span className="step-indicator">Harian</span>
+            <span className="step-indicator">{trendTotal} kasus</span>
           </div>
           <div className="chart-wrap">
             {loading && investigations.length === 0 ? (
               <div className="chart-empty"><span className="skeleton-line skeleton-chart" /></div>
             ) : trend.length === 0 ? (
-              <div className="chart-empty">Belum ada data line listing.</div>
+              <div className="chart-empty">Belum ada tanggal sakit. Isi tanggal sakit di line listing atau tanggal hewan pertama sakit.</div>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={trend} margin={{ top: 8, right: 14, bottom: 0, left: -22 }}>
                   <CartesianGrid stroke="#edf0f6" strokeDasharray="4 4" vertical={false} />
-                  <XAxis dataKey="date" tick={{ fill: "#64748b", fontSize: 11 }} axisLine={false} tickLine={false} tickMargin={8} />
+                  <XAxis dataKey="label" minTickGap={10} tick={{ fill: "#64748b", fontSize: 11 }} axisLine={false} tickLine={false} tickMargin={8} />
                   <YAxis allowDecimals={false} tick={{ fill: "#64748b", fontSize: 11 }} axisLine={false} tickLine={false} width={38} />
-                  <Tooltip contentStyle={{ border: "1px solid #e1e7f0", borderRadius: 12, fontSize: 11.5, boxShadow: "0 12px 28px #0f172a16" }} cursor={{ stroke: "#c7d2fe" }} />
+                  <Tooltip
+                    contentStyle={{ border: "1px solid #e1e7f0", borderRadius: 12, fontSize: 11.5, boxShadow: "0 12px 28px #0f172a16" }}
+                    cursor={{ stroke: "#c7d2fe" }}
+                    formatter={(value) => [`${value} kasus`, "Kasus baru"]}
+                    labelFormatter={(label, payload) => {
+                      const point = payload?.[0]?.payload as NewCaseTrendPoint | undefined;
+                      return `Tanggal sakit: ${point?.full ?? String(label)}`;
+                    }}
+                  />
                   <Line type="monotone" dataKey="kasus" name="Kasus baru" stroke="#4f46e5" strokeWidth={2.4} dot={{ r: 3, fill: "#4f46e5", strokeWidth: 0 }} activeDot={{ r: 5, strokeWidth: 2, stroke: "#fff" }} animationDuration={1100} animationEasing="ease-out" />
                 </LineChart>
               </ResponsiveContainer>
             )}
           </div>
+          <p className="chart-note">
+            Sumbu tanggal mengikuti tanggal sakit, bukan tanggal input formulir atau tanggal laporan diterima. Dihitung dari tanggal sakit di line listing; bila line listing investigasi belum berisi tanggal, dipakai jumlah hewan sakit pada tanggal hewan pertama sakit.
+          </p>
         </section>
 
         <section className="panel population-panel anim-rise" style={{ "--d": "260ms" } as React.CSSProperties}>

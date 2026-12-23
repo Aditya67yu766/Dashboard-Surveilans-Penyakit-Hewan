@@ -51,10 +51,25 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     }),
   ],
   callbacks: {
-    jwt({ token, user }) {
+    async jwt({ token, user, trigger }) {
       if (user) {
         token.role = user.role;
         token.mustChangePassword = user.mustChangePassword;
+      }
+      if (trigger === "update" && token.sub) {
+        const [account] = await db.select({
+          name: users.name,
+          email: users.email,
+          role: users.role,
+          mustChangePassword: users.mustChangePassword,
+          isActive: users.isActive,
+        }).from(users).where(eq(users.id, token.sub)).limit(1);
+        if (account?.isActive) {
+          token.name = account.name;
+          token.email = account.email;
+          token.role = account.role;
+          token.mustChangePassword = account.mustChangePassword;
+        }
       }
       return token;
     },

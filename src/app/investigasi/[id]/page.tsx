@@ -17,13 +17,16 @@ import {
   formatPercent,
   generateRecommendations,
   getEpidemiology,
+  getSirAnchorDate,
   severityForR0,
+  textListValues,
   type Investigation,
 } from "@/lib/investigations";
 import { apiCreateReportLink, apiDeleteInvestigation, apiRevokeReportLink, apiUpsertInvestigation, notifyInvestigationsChanged } from "@/lib/api";
 import { useInvestigationsStore } from "@/lib/use-investigations";
 import { RecommendationLists } from "@/components/recommendation-lists";
 import { FormDetailSheet } from "@/components/form-detail-sheet";
+import { SirTooltip } from "@/components/sir-tooltip";
 
 export default function InvestigationDetailPage() {
   const params = useParams<{ id: string }>();
@@ -56,6 +59,7 @@ export default function InvestigationDetailPage() {
   const r0Status = severityForR0(totals.r0);
   const validated = investigation.status === "validated";
   const location = [f.desa, f.kecamatan, f.kabupaten, f.provinsi].filter(Boolean).join(", ");
+  const sirAnchor = getSirAnchorDate(f);
 
   async function persist(next: Investigation) {
     try {
@@ -123,7 +127,7 @@ export default function InvestigationDetailPage() {
         <div>
           <div className="eyebrow"><Link href="/investigasi">Investigasi</Link> / Detail</div>
           <h1>{String(f.diagnosis_kerja || f.penyakit_dicurigai_awal || "Investigasi penyakit")}</h1>
-          <p>{investigation.nomorFormulir} · {[location, f.pemilik_nama].filter(Boolean).join(" · ") || "Lokasi belum diisi"}</p>
+          <p>{investigation.nomorFormulir} · {[location, textListValues(f.pemilik_nama).join(", ")].filter(Boolean).join(" · ") || "Lokasi belum diisi"}</p>
           <div className="record-meta">
             <Clock3 size={12} />
             <span>Diinput {formatRecordTime(investigation.createdAt)}</span>
@@ -144,7 +148,7 @@ export default function InvestigationDetailPage() {
       {error && <div className="notice warning" style={{ marginBottom: 15 }}><ShieldAlert size={15} /><div>{error}</div></div>}
 
       <div className="metric-grid">
-        <DetailMetric label="Status laporan" value={investigation.status === "validated" ? "Tervalidasi" : investigation.status === "archived" ? "Diarsipkan" : "Draft"} caption={investigation.validatedAt ? `Disahkan ${new Intl.DateTimeFormat("id-ID", { dateStyle: "medium" }).format(new Date(investigation.validatedAt))}` : "Belum disahkan"} />
+        <DetailMetric label="Status laporan" value={investigation.status === "validated" ? "Tervalidasi" : investigation.status === "archived" ? "Diarsipkan" : "Draft"} caption={investigation.validatedAt ? `Disahkan ${formatDateOnly(investigation.validatedAt)}` : "Belum disahkan"} />
         <DetailMetric label="Morbiditas" value={formatPercent(totals.morbidity)} caption={`${totals.sick.toLocaleString("id-ID")} dari ${totals.population.toLocaleString("id-ID")} hewan berisiko`} />
         <DetailMetric label="Mortalitas / CFR" value={`${formatPercent(totals.mortality)} / ${formatPercent(totals.cfr)}`} caption={`${totals.dead.toLocaleString("id-ID")} hewan mati`} />
         <DetailMetric label="Estimasi R₀" value={totals.r0 === null ? "—" : totals.r0.toFixed(2)} caption={r0Status.label} />
@@ -160,7 +164,7 @@ export default function InvestigationDetailPage() {
                   <CartesianGrid stroke="#e8ede8" strokeDasharray="3 3" vertical={false} />
                   <XAxis dataKey="day" tick={{ fill: "#6f7c74", fontSize: 9 }} axisLine={false} tickLine={false} />
                   <YAxis tick={{ fill: "#6f7c74", fontSize: 9 }} axisLine={false} tickLine={false} />
-                  <Tooltip contentStyle={{ border: "1px solid #e8ede8", borderRadius: 8, fontSize: 10 }} />
+                  <Tooltip content={<SirTooltip anchor={sirAnchor} />} cursor={{ stroke: "#c7d2fe", strokeWidth: 1, strokeDasharray: "3 4" }} isAnimationActive={false} wrapperStyle={{ zIndex: 30, pointerEvents: "none" }} />
                   <Line type="monotone" dataKey="susceptible" name="Rentan" stroke="#7193b6" strokeWidth={2} dot={false} />
                   <Line type="monotone" dataKey="infected" name="Terinfeksi" stroke="#d1784b" strokeWidth={2} dot={false} />
                   <Line type="monotone" dataKey="removed" name="Pulih / dikeluarkan" stroke="#3e8f5f" strokeWidth={2} dot={false} />
@@ -182,7 +186,7 @@ export default function InvestigationDetailPage() {
               </div>
             ) : (
               <div>
-                <div className="notice"><CheckCircle2 size={15} /><div>Link aktif · berakhir {new Intl.DateTimeFormat("id-ID", { dateStyle: "medium" }).format(new Date(investigation.shareExpiresAt ?? ""))}<br />Dibuka {investigation.viewCount ?? 0} kali{investigation.shareLastViewedAt ? ` · terakhir ${new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short" }).format(new Date(investigation.shareLastViewedAt))}` : ""}</div></div>
+                <div className="notice"><CheckCircle2 size={15} /><div>Link aktif · berakhir {formatDateOnly(investigation.shareExpiresAt)}<br />Dibuka {investigation.viewCount ?? 0} kali{investigation.shareLastViewedAt ? ` · terakhir ${formatRecordTime(investigation.shareLastViewedAt)}` : ""}</div></div>
                 <div style={{ display: "flex", gap: 7, marginTop: 11 }}>
                   <button className="button button-secondary" style={{ flex: 1 }} onClick={() => {
                     const link = `${window.location.origin}/laporan/${investigation.shareToken}`;
@@ -238,6 +242,13 @@ function formatRecordTime(iso?: string) {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "—";
   return new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(date);
+}
+
+function formatDateOnly(iso?: string) {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  return new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" }).format(date);
 }
 
 function DetailMetric({ label, value, caption }: { label: string; value: string; caption: string }) {

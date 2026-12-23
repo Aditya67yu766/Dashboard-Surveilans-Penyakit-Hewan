@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname } from "next/navigation";
 import {
   ChartSpline,
@@ -15,6 +16,7 @@ import {
 import { useState } from "react";
 import { signOut, useSession } from "next-auth/react";
 import { NotificationBell } from "@/components/notification-bell";
+import { clearInvestigationSessionDrafts } from "@/lib/session-drafts";
 
 const navigation = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -33,13 +35,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const initials = (session?.user.name ?? "BV").slice(0, 2).toUpperCase();
 
+  async function logout() {
+    try {
+      clearInvestigationSessionDrafts();
+    } catch (error) {
+      window.alert(error instanceof Error
+        ? `Draft otomatis tidak dapat dihapus. Logout dibatalkan: ${error.message}`
+        : "Draft otomatis tidak dapat dihapus. Logout dibatalkan.");
+      return;
+    }
+    await signOut({ redirectTo: "/login" });
+  }
+
   return (
     <div className="app-frame">
       {mobileOpen && <button className="mobile-backdrop" aria-label="Tutup menu" onClick={() => setMobileOpen(false)} />}
       <aside className={`sidebar ${mobileOpen ? "sidebar-open" : ""}`}>
         <div className="brand">
           <div className="brand-tile">
-            <img className="brand-logo" src="/logo-bv-lampung.png" alt="Logo Balai Veteriner Lampung" />
+            <Image className="brand-logo" src="/logo-bv-lampung.png" alt="Logo Balai Veteriner Lampung" width={38} height={38} />
           </div>
           <div>
             <div className="brand-title">BVET Lampung</div>
@@ -69,7 +83,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <button
             type="button"
             className="sidebar-logout"
-            onClick={() => signOut({ redirectTo: "/login" })}
+            onClick={() => void logout()}
           >
             <LogOut size={14} />
             <span>Keluar</span>
@@ -88,10 +102,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
           <div className="topbar-actions">
             <NotificationBell />
-            <div className="topbar-user">
+            <Link href="/profil" className="topbar-user" aria-label="Buka profil administrator" title="Profil administrator">
               <div className="topbar-avatar">{initials}</div>
               <span className="topbar-name">{session?.user.name ?? "Pengguna BVET"}</span>
-            </div>
+            </Link>
           </div>
         </header>
         <div className="page-content">{children}</div>
@@ -104,6 +118,7 @@ function pageLabel(pathname: string) {
   if (pathname === "/dashboard") return "Dashboard";
   if (pathname === "/analitik") return "Analitik investigasi";
   if (pathname === "/investigasi/baru") return "Formulir investigasi";
+  if (pathname === "/profil") return "Profil administrator";
   if (pathname.startsWith("/investigasi/")) return "Detail investigasi";
   if (pathname === "/investigasi") return "Investigasi";
   if (pathname === "/kirim-laporan") return "Kirim laporan ke email";

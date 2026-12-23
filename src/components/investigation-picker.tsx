@@ -105,8 +105,8 @@ export function InvestigationPicker({ options, value, onChange }: InvestigationP
             <input
               ref={searchRef}
               value={query}
-              placeholder="Cari nomor, penyakit, lokasi…"
-              aria-label="Cari investigasi"
+              placeholder="Cari nomor formulir, diagnosis, nama pemilik, atau lokasi"
+              aria-label="Cari formulir investigasi"
               onChange={(event) => {
                 setQuery(event.target.value);
                 setActiveIndex(0);
@@ -140,9 +140,9 @@ export function InvestigationPicker({ options, value, onChange }: InvestigationP
             </button>
           </form>
 
-          <div className="picker-list" role="listbox" aria-label="Daftar investigasi" ref={listRef}>
+          <div className="picker-list" role="listbox" aria-label="Daftar formulir investigasi" ref={listRef}>
             {visible.length === 0 ? (
-              <div className="picker-empty">Tidak ada investigasi yang cocok dengan “{query}”.</div>
+              <div className="picker-empty">Tidak ada formulir yang cocok dengan “{query}”.</div>
             ) : (
               visible.map((item, index) => {
                 const isSelected = item.id === selected?.id;
@@ -170,8 +170,8 @@ export function InvestigationPicker({ options, value, onChange }: InvestigationP
           </div>
 
           <div className="picker-foot">
-            <span><strong>{filtered.length}</strong> investigasi</span>
-            {filtered.length > MAX_VISIBLE && <span className="picker-hint">Ketik untuk mempersempit</span>}
+            <span><strong>{filtered.length}</strong> formulir</span>
+            {filtered.length > MAX_VISIBLE && <span className="picker-hint">Ketik untuk mempersempit pilihan</span>}
           </div>
         </div>
       )}

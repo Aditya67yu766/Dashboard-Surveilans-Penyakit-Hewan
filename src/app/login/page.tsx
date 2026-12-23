@@ -2,6 +2,7 @@
 
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
+import Image from "next/image";
 import { useState } from "react";
 import { Eye, EyeOff, LockKeyhole, Mail, ShieldCheck } from "lucide-react";
 
@@ -41,7 +42,7 @@ export default function LoginPage() {
 
       <section className="auth-card">
         <div className="auth-brand">
-          <img className="brand-logo" src="/logo-bv-lampung.png" alt="Logo Balai Veteriner Lampung" />
+          <Image className="brand-logo" src="/logo-bv-lampung.png" alt="Logo Balai Veteriner Lampung" width={38} height={38} />
           <div><strong>BVET LAMPUNG</strong><span>Sistem surveilans penyakit hewan</span></div>
         </div>
         <div className="auth-heading">

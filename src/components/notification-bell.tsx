@@ -158,7 +158,7 @@ function relativeTime(iso: string): string {
   if (hours < 24) return `${hours} jam lalu`;
   const days = Math.floor(hours / 24);
   if (days < 7) return `${days} hari lalu`;
-  return new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short" }).format(time);
+  return new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", timeZone: "Asia/Jakarta" }).format(time);
 }
 
 function readStoredIds(): Set<string> {

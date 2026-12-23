@@ -1,8 +1,19 @@
 "use client";
 
 import { CheckCheck, Search, X } from "lucide-react";
+import Image from "next/image";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { formSections, type FieldValue, type Investigation } from "@/lib/investigations";
+import {
+  formatAttachmentSize,
+  formSections,
+  isFieldVisible,
+  isImageAttachment,
+  isZoonosisCase,
+  parseAttachments,
+  textListValues,
+  type FieldValue,
+  type Investigation,
+} from "@/lib/investigations";
 
 type SheetProps = {
   investigation: Investigation;
@@ -40,12 +51,27 @@ function SheetContent({ investigation, onClose }: Omit<SheetProps, "open">) {
   }, []);
 
   const sections = useMemo(() => {
+    const zoonosisCase = isZoonosisCase(investigation);
     return formSections.map((section) => {
-      const fields = section.fields.map((definition) => ({
-        ...definition,
-        display: displayValue(investigation.fields[definition.key]),
-      }));
-      const tables = (section.tables ?? []).map((table) => ({
+      const skipped = section.id === "K" && !zoonosisCase;
+      const definitions = section.fields.filter((definition) =>
+        !(section.id === "K" && definition.key === "zoonosis_terkait")
+        && isFieldVisible(definition, investigation.fields),
+      );
+      const fields = (skipped ? [] : definitions).map((definition) => {
+        if (definition.type === "file") {
+          const files = parseAttachments(investigation.fields[definition.key]);
+          return {
+            ...definition,
+            display: files.length ? files.map((file) => file.name).join(", ") : "",
+          };
+        }
+        return {
+          ...definition,
+          display: displayValue(investigation.fields[definition.key]),
+        };
+      });
+      const tables = (skipped ? [] : (section.tables ?? [])).map((table) => ({
         ...table,
         rows: (investigation.tables[table.key] ?? []).filter((row) =>
           Object.values(row).some((value) => String(value ?? "").trim()),
@@ -55,6 +81,7 @@ function SheetContent({ investigation, onClose }: Omit<SheetProps, "open">) {
         ...section,
         fields,
         tables,
+        skipped,
         filled: fields.filter((field) => field.display).length,
       };
     });
@@ -94,7 +121,7 @@ function SheetContent({ investigation, onClose }: Omit<SheetProps, "open">) {
             </h2>
             <div className="sheet-meta">
               {investigation.nomorFormulir}
-              {investigation.fields.pemilik_nama ? ` · ${String(investigation.fields.pemilik_nama)}` : ""}
+              {textListValues(investigation.fields.pemilik_nama).length ? ` · ${textListValues(investigation.fields.pemilik_nama).join(", ")}` : ""}
             </div>
           </div>
           <div className="sheet-head-actions">
@@ -134,7 +161,7 @@ function SheetContent({ investigation, onClose }: Omit<SheetProps, "open">) {
               >
                 <span className="sheet-tab-index">{section.id}</span>
                 <span>{section.title}</span>
-                <em>{section.filled}/{section.fields.length}</em>
+                <em>{section.skipped ? "Dilewati" : `${section.filled}/${section.fields.length}`}</em>
               </button>
             ))}
           </div>
@@ -168,21 +195,62 @@ function SheetContent({ investigation, onClose }: Omit<SheetProps, "open">) {
                       <h3 id={`sheet-section-${section.id}`}>{section.title}</h3>
                       <p>{section.subtitle}</p>
                     </div>
-                    <span className="sheet-progress">{section.filled}/{section.fields.length} terisi</span>
+                    <span className="sheet-progress">{section.skipped ? "Dilewati" : `${section.filled}/${section.fields.length} terisi`}</span>
                   </div>
 
-                  {fields.length > 0 && (
+                  {section.skipped && (
+                    <div className="sheet-empty">Bagian ini dilewati karena kasus tidak dikategorikan sebagai zoonosis.</div>
+                  )}
+
+                  {!section.skipped && fields.length > 0 && (
                     <div className="sheet-grid">
-                      {fields.map((field) => (
-                        <div key={field.key} className={`sheet-field ${field.display ? "" : "is-empty"}`}>
-                          <span>{field.label}</span>
-                          <strong>{field.display || "Belum diisi"}</strong>
-                        </div>
-                      ))}
+                      {fields.map((field) => {
+                        if (field.type === "file") {
+                          const files = parseAttachments(investigation.fields[field.key]);
+                          return (
+                            <div key={field.key} className={`sheet-field field-full ${files.length ? "" : "is-empty"}`}>
+                              <span>{field.label}</span>
+                              {files.length === 0 ? (
+                                <strong>Belum ada lampiran</strong>
+                              ) : (
+                                <div className="attachment-grid">
+                                  {files.map((file, index) => (
+                                    <div key={`${file.name}-${index}`} className="attachment-card">
+                                      {isImageAttachment(file) ? (
+                                        <a href={file.dataUrl} target="_blank" rel="noreferrer" download={file.name}>
+                                          <Image className="attachment-preview" src={file.dataUrl} alt={file.name} width={800} height={600} unoptimized />
+                                        </a>
+                                      ) : (
+                                        <a className="attachment-doc" href={file.dataUrl} target="_blank" rel="noreferrer" download={file.name}>
+                                          <span className="attachment-doc-badge">PDF</span>
+                                          <span style={{ fontSize: 12, color: "#64748b" }}>Dokumen</span>
+                                        </a>
+                                      )}
+                                      <div className="attachment-body">
+                                        <div style={{ minWidth: 0 }}>
+                                          <div className="attachment-name" title={file.name}>{file.name}</div>
+                                          <div className="attachment-meta">{formatAttachmentSize(file.size)}</div>
+                                        </div>
+                                        <a className="attachment-open" href={file.dataUrl} download={file.name} target="_blank" rel="noreferrer">Buka</a>
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        }
+                        return (
+                          <div key={field.key} className={`sheet-field ${field.display ? "" : "is-empty"}`}>
+                            <span>{field.label}</span>
+                            <strong>{field.display || "Belum diisi"}</strong>
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
 
-                  {tables.map((table) => (
+                  {!section.skipped && tables.map((table) => (
                     <div key={table.key} className="sheet-block">
                       <h4>{table.title}</h4>
                       {table.rows.length === 0 ? (

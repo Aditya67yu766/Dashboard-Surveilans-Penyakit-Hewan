@@ -3,6 +3,7 @@
 import { Check, ChevronDown, FileText, MapPin, Search, X } from "lucide-react";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { Investigation } from "@/lib/investigations";
+import { formatWibShortDate } from "@/lib/datetime";
 
 const MAX_VISIBLE = 40;
 
@@ -205,8 +206,5 @@ function placeOf(report: Investigation) {
 }
 
 function shortDate(report: Investigation) {
-  const raw = report.validatedAt ?? report.createdAt;
-  const date = new Date(raw);
-  if (Number.isNaN(date.getTime())) return "—";
-  return new Intl.DateTimeFormat("id-ID", { day: "2-digit", month: "short", year: "2-digit" }).format(date);
+  return formatWibShortDate(report.validatedAt ?? report.createdAt);
 }

@@ -18,12 +18,17 @@ import {
 } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatedNumber } from "@/components/animated-number";
+import { SirTooltip } from "@/components/sir-tooltip";
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import {
-  estimateExposureWindow,
+  calculateVaccinationCoverage,
+  fieldSelectionValues,
   getEpidemiology,
+  getHealthyPopulation,
   getIncubationPeriod,
+  getSirAnchorDate,
   getSpeciesCalculations,
+  isZoonosisCase,
   severityForR0,
   type FieldValue,
   type FormRow,
@@ -59,6 +64,7 @@ export function InvestigationInsights({ investigation }: { investigation: Invest
   const [listingSearch, setListingSearch] = useState("");
   const [listingSpecies, setListingSpecies] = useState("semua");
   const [listingStatus, setListingStatus] = useState("semua");
+  const [listingAgeUnit, setListingAgeUnit] = useState("semua");
   const [listingPeriod, setListingPeriod] = useState("semua");
   const [rangeOpen, setRangeOpen] = useState(false);
   const rangeRef = useRef<HTMLDivElement>(null);
@@ -102,8 +108,8 @@ export function InvestigationInsights({ investigation }: { investigation: Invest
       fields.inkubasi_max_hari,
     );
     const coverage = vaksinasi
-      .map((row) => Number(row.cakupan_pct))
-      .filter((value) => Number.isFinite(value) && value > 0);
+      .map((row) => calculateVaccinationCoverage(row.jml_hewan, getHealthyPopulation(investigation)))
+      .filter((value): value is number => value !== null && value > 0);
     const avgCoverage = coverage.length
       ? Math.round((coverage.reduce((sum, value) => sum + value, 0) / coverage.length) * 10) / 10
       : null;
@@ -112,9 +118,11 @@ export function InvestigationInsights({ investigation }: { investigation: Invest
     const speciesMax = Math.max(speciesTop[0]?.population ?? 0, 1);
     const caseRows = lineListing.filter((row) => text(row.status).toLowerCase() !== "sehat");
 
+    const villageField = text(fields.desa);
     const villageMap = new Map<string, number>();
     for (const row of caseRows) {
-      const village = text(row.desa_lokasi);
+      // Lokasi kasus mengikuti desa pada Bagian B; data lama yang punya desa_lokasi tetap dibaca bila desa kosong.
+      const village = villageField !== "—" ? villageField : text(row.desa_lokasi);
       if (village === "—") continue;
       villageMap.set(village, (villageMap.get(village) ?? 0) + 1);
     }
@@ -139,9 +147,7 @@ export function InvestigationInsights({ investigation }: { investigation: Invest
         ? [{ name: placeName, cases: stats.sick }]
         : [];
     const villageMax = Math.max(villages[0]?.cases ?? 0, 1);
-    const locationTypes = Array.isArray(fields.tipe_lokasi)
-      ? fields.tipe_lokasi.map((value) => String(value)).filter(Boolean)
-      : [];
+    const locationTypes = fieldSelectionValues(fields, "tipe_lokasi", "tipe_lokasi_lain");
     const lat = Number(fields.koordinat_lat);
     const lng = Number(fields.koordinat_lng);
     const coords =
@@ -174,8 +180,9 @@ export function InvestigationInsights({ investigation }: { investigation: Invest
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([key, cases]) => ({ key, label: dayLabel(key), cases }));
 
-    const humanContact = Number(fields.zoonosis_kontak_orang) || 0;
-    const humanSymptom = text(fields.zoonosis_orang_bergejala) !== "—";
+    const zoonosis = isZoonosisCase(investigation);
+    const humanContact = zoonosis ? Number(fields.zoonosis_kontak_orang) || 0 : 0;
+    const humanSymptom = zoonosis && text(fields.zoonosis_orang_bergejala) !== "—";
 
     return {
       stats,
@@ -193,6 +200,7 @@ export function InvestigationInsights({ investigation }: { investigation: Invest
       placeKnown,
       placePath,
       villages,
+      villageName: villageField === "—" ? "" : villageField,
       villageMax,
       locationTypes,
       coords,
@@ -211,6 +219,8 @@ export function InvestigationInsights({ investigation }: { investigation: Invest
     };
   }, [investigation, horizon]);
 
+  const sirAnchor = useMemo(() => getSirAnchorDate(investigation.fields), [investigation.fields]);
+
   const listingSpeciesOptions = useMemo(
     () => [...new Set(detail.lineListing.map((row) => text(row.spesies)).filter((species) => species !== "—"))].sort(),
     [detail.lineListing],
@@ -220,11 +230,12 @@ export function InvestigationInsights({ investigation }: { investigation: Invest
     return detail.lineListing.filter((row) => {
       if (listingSpecies !== "semua" && text(row.spesies) !== listingSpecies) return false;
       if (listingStatus !== "semua" && text(row.status).toLowerCase() !== listingStatus) return false;
+      if (listingAgeUnit !== "semua" && text(row.satuan_umur) !== listingAgeUnit) return false;
       if (!query) return true;
-      return [row.id_hewan, row.spesies, row.desa_lokasi, row.status, row.hasil_lab]
+      return [row.id_hewan, row.spesies, row.desa_lokasi, detail.villageName, row.status]
         .some((value) => text(value).toLowerCase().includes(query));
     });
-  }, [detail.lineListing, listingSearch, listingSpecies, listingStatus]);
+  }, [detail.lineListing, detail.villageName, listingSearch, listingSpecies, listingStatus, listingAgeUnit]);
   const listingLatestDate = useMemo(
     () => listingCandidates.reduce<Date | null>((latest, row) => {
       const onset = toDate(row.tgl_sakit);
@@ -579,18 +590,10 @@ export function InvestigationInsights({ investigation }: { investigation: Invest
                           stroke="transparent"
                         />
                         <Tooltip
+                          content={<SirTooltip anchor={sirAnchor} />}
                           cursor={{ stroke: "#c7d2fe", strokeWidth: 1, strokeDasharray: "3 4" }}
-                          contentStyle={{
-                            border: "1px solid #e2e8f0",
-                            background: "rgba(255,255,255,.92)",
-                            backdropFilter: "blur(8px)",
-                            borderRadius: 12,
-                            fontSize: 11.5,
-                            boxShadow: "0 12px 28px rgba(15,23,42,.16)",
-                          }}
-                          labelStyle={{ color: "#475569", fontWeight: 700, marginBottom: 2 }}
-                          formatter={(value, name) => [`${value}`, String(name ?? "")]}
-                          labelFormatter={(day) => `Hari ${day}`}
+                          isAnimationActive={false}
+                          wrapperStyle={{ zIndex: 30, pointerEvents: "none", outline: "none" }}
                         />
                         <Legend iconType="circle" iconSize={7} wrapperStyle={{ fontSize: 10.5, paddingTop: 4, color: "#64748b" }} />
                         {detail.peak.day > 0 && (
@@ -647,20 +650,22 @@ export function InvestigationInsights({ investigation }: { investigation: Invest
                     <div className="insight-table-wrap insight-subtable">
                       <table className="insight-table">
                         <thead>
-                          <tr><th>Obat</th><th>Tanggal</th><th>Oleh</th><th>Hasil</th></tr>
+                          <tr><th>Obat</th><th>Tanggal</th><th>Oleh</th></tr>
                         </thead>
                         <tbody>
-                          {detail.pengobatan.map((row, index) => (
-                            <tr key={index}>
-                              <td>
-                                <span className="insight-species">{text(row.jenis_obat)}</span>
-                                {text(row.dosis_cara) !== "—" && <span className="cell-sub">{text(row.dosis_cara)}</span>}
-                              </td>
-                              <td>{date(row.tgl_pemberian)}</td>
-                              <td>{text(row.diberikan_oleh)}</td>
-                              <td className="clamp-cell" title={text(row.hasil)}>{text(row.hasil)}</td>
-                            </tr>
-                          ))}
+                          {detail.pengobatan.map((row, index) => {
+                            const dose = [text(row.dosis_cara), text(row.satuan_dosis)].filter((part) => part !== "—").join(" ");
+                            return (
+                              <tr key={index}>
+                                <td>
+                                  <span className="insight-species">{text(row.jenis_obat)}</span>
+                                  {dose && <span className="cell-sub">{dose}</span>}
+                                </td>
+                                <td>{date(row.tgl_pemberian)}</td>
+                                <td>{text(row.diberikan_oleh)}</td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>
@@ -669,7 +674,7 @@ export function InvestigationInsights({ investigation }: { investigation: Invest
 
                 <section className="insight-subcard">
                   <div className="subcard-head">
-                    <h3>Vaksinasi & obat cacing</h3>
+                    <h3>Riwayat vaksinasi</h3>
                     {detail.avgCoverage === null ? (
                       <span className="insight-tag">Belum ada cakupan</span>
                     ) : (
@@ -685,17 +690,20 @@ export function InvestigationInsights({ investigation }: { investigation: Invest
                           <tr><th>Vaksin</th><th>Tanggal</th><th className="num">Hewan</th><th className="num">Cakupan</th></tr>
                         </thead>
                         <tbody>
-                          {detail.vaksinasi.map((row, index) => (
-                            <tr key={index}>
-                              <td>
-                                <span className="insight-species">{text(row.jenis_vaksin)}</span>
-                                {text(row.batch_produsen) !== "—" && <span className="cell-sub">{text(row.batch_produsen)}</span>}
-                              </td>
-                              <td>{date(row.tgl_vaksinasi)}</td>
-                              <td className="num">{text(row.jml_hewan)}</td>
-                              <td className="num">{text(row.cakupan_pct) === "—" ? "—" : pct(Number(row.cakupan_pct) || 0)}</td>
-                            </tr>
-                          ))}
+                          {detail.vaksinasi.map((row, index) => {
+                            const coverage = calculateVaccinationCoverage(row.jml_hewan, getHealthyPopulation(investigation));
+                            return (
+                              <tr key={index}>
+                                <td>
+                                  <span className="insight-species">{text(row.jenis_vaksin)}</span>
+                                  {text(row.batch_produsen) !== "—" && <span className="cell-sub">{text(row.batch_produsen)}</span>}
+                                </td>
+                                <td>{date(row.tgl_vaksinasi)}</td>
+                                <td className="num">{text(row.jml_hewan)}</td>
+                                <td className="num">{coverage === null ? "—" : pct(coverage)}</td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>
@@ -729,9 +737,10 @@ export function InvestigationInsights({ investigation }: { investigation: Invest
                           setListingSearch("");
                           setListingSpecies("semua");
                           setListingStatus("semua");
+                          setListingAgeUnit("semua");
                           setListingPeriod("semua");
                         }}
-                        disabled={!listingSearch && listingSpecies === "semua" && listingStatus === "semua" && listingPeriod === "semua"}
+                        disabled={!listingSearch && listingSpecies === "semua" && listingStatus === "semua" && listingAgeUnit === "semua" && listingPeriod === "semua"}
                       >
                         <RotateCcw size={12} /> Reset
                       </button>
@@ -743,8 +752,8 @@ export function InvestigationInsights({ investigation }: { investigation: Invest
                           type="search"
                           value={listingSearch}
                           onChange={(event) => setListingSearch(event.target.value)}
-                          placeholder="Cari ID, desa, atau hasil lab..."
-                          aria-label="Cari ID, desa, atau hasil lab"
+                          placeholder="Cari ID atau desa..."
+                          aria-label="Cari ID atau desa"
                         />
                       </label>
                       <label className="listing-filter">
@@ -762,6 +771,14 @@ export function InvestigationInsights({ investigation }: { investigation: Invest
                           <option value="mati">Mati</option>
                           <option value="sembuh">Sembuh</option>
                           <option value="sehat">Sehat</option>
+                        </select>
+                      </label>
+                      <label className="listing-filter">
+                        <span>Satuan umur</span>
+                        <select value={listingAgeUnit} onChange={(event) => setListingAgeUnit(event.target.value)} aria-label="Filter satuan umur">
+                          <option value="semua">Semua satuan</option>
+                          <option value="tahun">Tahun</option>
+                          <option value="bulan">Bulan</option>
                         </select>
                       </label>
                       <label className="listing-filter">
@@ -823,7 +840,7 @@ export function InvestigationInsights({ investigation }: { investigation: Invest
                         <thead>
                           <tr>
                             <th>ID hewan</th><th>Spesies</th><th>Umur</th><th>Kelamin</th>
-                            <th>Tanggal sakit</th><th>Perkiraan paparan</th><th>Status</th><th>Divaksin</th><th>Hasil lab</th>
+                            <th>Tanggal sakit</th><th>Status</th><th>Divaksin</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -831,20 +848,11 @@ export function InvestigationInsights({ investigation }: { investigation: Invest
                             <tr key={`${row.id_hewan}-${index}`}>
                               <td className="insight-species">{text(row.id_hewan)}</td>
                               <td>{text(row.spesies)}</td>
-                              <td>{text(row.umur)}</td>
+                              <td>{ageWithUnit(row.umur, row.satuan_umur)}</td>
                               <td>{sex(row.jenis_kelamin)}</td>
                               <td>{date(row.tgl_sakit)}</td>
-                              <td>{formatExposureWindow(
-                                text(row.status).toLowerCase() === "sehat"
-                                  ? null
-                                  : estimateExposureWindow(
-                                      text(row.tgl_sakit) === "—" ? String(investigation.fields.tgl_hewan_pertama_sakit ?? "") : String(row.tgl_sakit),
-                                      detail.incubationPeriod,
-                                    ),
-                              )}</td>
                               <td><StatusChip value={text(row.status)} /></td>
                               <td>{text(row.divaksin)}</td>
-                              <td className="clamp-cell" title={text(row.hasil_lab)}>{text(row.hasil_lab)}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -990,6 +998,16 @@ function sex(value: FieldValue | undefined) {
   return raw;
 }
 
+function ageWithUnit(value: FieldValue | undefined, unit: FieldValue | undefined) {
+  const raw = text(value);
+  if (raw === "—") return "—";
+  const suffix = text(unit);
+  if (suffix === "—") return raw;
+  // Data lama dapat berisi satuan langsung pada kolom umur ("2 tahun").
+  if (/\b(tahun|thn|th|bulan|bln)\b/i.test(raw)) return raw;
+  return `${raw} ${suffix}`;
+}
+
 function num(value: number) {
   return value.toLocaleString("id-ID");
 }
@@ -1005,11 +1023,6 @@ function date(value: FieldValue | undefined) {
   const parsed = new Date(`${raw.slice(0, 10)}T12:00:00`);
   if (Number.isNaN(parsed.getTime())) return raw;
   return new Intl.DateTimeFormat("id-ID", { day: "2-digit", month: "short", year: "numeric" }).format(parsed);
-}
-
-function formatExposureWindow(window: ReturnType<typeof estimateExposureWindow>) {
-  if (!window) return "—";
-  return `${date(window.from)} – ${date(window.to)}`;
 }
 
 function toDate(value: FieldValue | undefined) {

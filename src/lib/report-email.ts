@@ -9,8 +9,8 @@ export type ReportEmailData = {
     caseStatus: string;
     validatedAt: string;
   };
-  reportUrl: string;
   includeSummary: boolean;
+  attachments?: { name: string; sizeLabel: string; kind: "image" | "pdf" }[];
   totals: {
     population: number;
     sick: number;
@@ -49,9 +49,6 @@ export function renderReportEmailText(data: ReportEmailData): string {
     `Pemilik     : ${data.details.owner}`,
     `Status kasus: ${data.details.caseStatus}`,
     `Validasi    : ${data.details.validatedAt}`,
-    "",
-    "Lihat laporan lengkap (klik atau salin tautan berikut):",
-    data.reportUrl,
   );
   if (data.includeSummary) {
     lines.push(
@@ -65,11 +62,13 @@ export function renderReportEmailText(data: ReportEmailData): string {
       `Estimasi R0       : ${data.totals.r0}`,
     );
   }
-  lines.push(
-    "",
-    "Tautan laporan bersifat read-only dan berlaku selama 30 hari sejak dibuat.",
-    "Jangan teruskan tautan ini kepada pihak yang tidak berkepentingan.",
-  );
+  if (data.attachments && data.attachments.length > 0) {
+    lines.push("", "Lampiran foto / sketsa:");
+    for (const item of data.attachments) {
+      lines.push(`- ${item.name} (${item.sizeLabel})`);
+    }
+    lines.push("Lampiran tercantum di dalam laporan/PDF.");
+  }
   return lines.join("\n");
 }
 
@@ -96,8 +95,30 @@ export function renderReportEmailHtml(data: ReportEmailData): string {
       </div>`
     : "";
 
-  // Tombol memakai tabel + bgcolor agar tetap terlihat di Outlook yang
-  // mengabaikan gradient, dan tetap ada tautan teks sebagai fallback.
+  const attachmentBlock = data.attachments && data.attachments.length > 0
+    ? `
+      <div style="margin:0 0 22px;">
+        <div style="margin:0 0 10px;color:#64748b;font-size:10px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;">Lampiran foto / sketsa</div>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e8edf5;border-radius:14px;border-collapse:separate;border-spacing:0;background:#fbfcff;">
+          ${data.attachments.map((item, index) => {
+            const last = index === data.attachments!.length - 1;
+            const border = last ? "" : "border-bottom:1px dashed #e8edf5;";
+            const badge = item.kind === "image" ? "FOTO" : "PDF";
+            const badgeColor = item.kind === "image" ? "#4338ca" : "#dc2626";
+            const badgeBg = item.kind === "image" ? "#eef2ff" : "#fef2f2";
+            return `<tr>
+              <td style="${border}padding:10px 14px;vertical-align:middle;">
+                <span style="display:inline-block;min-width:34px;text-align:center;border-radius:7px;padding:4px 6px;background:${badgeBg};color:${badgeColor};font-size:9px;font-weight:800;letter-spacing:.04em;">${escapeHtml(badge)}</span>
+              </td>
+              <td style="${border}padding:10px 10px;color:#1e293b;font-size:12px;font-weight:600;">${escapeHtml(item.name)}</td>
+              <td style="${border}padding:10px 14px;color:#64748b;font-size:11px;text-align:right;white-space:nowrap;">${escapeHtml(item.sizeLabel)}</td>
+            </tr>`;
+          }).join("")}
+        </table>
+        <p style="margin:8px 0 0;color:#64748b;font-size:11px;line-height:1.6;">Lampiran foto tercantum di dalam laporan/PDF yang dilampirkan pada email ini.</p>
+      </div>`
+    : "";
+
   return `<!doctype html>
 <html lang="id">
   <head>
@@ -107,7 +128,7 @@ export function renderReportEmailHtml(data: ReportEmailData): string {
     <title>${escapeHtml(data.subject)}</title>
   </head>
   <body style="margin:0;padding:0;background:#eef1f8;font-family:Arial,Helvetica,sans-serif;color:#0f172a;">
-    <div style="display:none;max-height:0;overflow:hidden;opacity:0;">Laporan ${escapeHtml(details.nomor)} — ${escapeHtml(details.diagnosis)}. Buka tautan untuk melihat laporan lengkap.</div>
+    <div style="display:none;max-height:0;overflow:hidden;opacity:0;">Laporan ${escapeHtml(details.nomor)} — ${escapeHtml(details.diagnosis)}.</div>
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef1f8;padding:28px 12px;">
       <tr>
         <td align="center">
@@ -136,18 +157,7 @@ export function renderReportEmailHtml(data: ReportEmailData): string {
                 </table>
                 <div style="height:22px;"></div>
                 ${stats}
-                <div style="margin:6px 0 18px;text-align:center;">
-                  <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="border-collapse:separate;margin:0 auto;">
-                    <tr>
-                      <td align="center" bgcolor="#4338ca" style="border-radius:12px;background-color:#4338ca;background-image:linear-gradient(135deg,#4f46e5,#4338ca);">
-                        <a href="${escapeHtml(data.reportUrl)}" style="display:inline-block;border-radius:12px;padding:14px 28px;color:#ffffff;font-family:Arial,Helvetica,sans-serif;font-size:14px;font-weight:700;line-height:1.2;text-decoration:none;">Lihat laporan lengkap &rarr;</a>
-                      </td>
-                    </tr>
-                  </table>
-                </div>
-                <p style="margin:0 0 6px;color:#64748b;font-size:11px;line-height:1.6;text-align:center;">Tombol tidak berfungsi? Salin tautan berikut ke browser Anda:</p>
-                <p style="margin:0 0 16px;font-size:11px;line-height:1.6;text-align:center;word-break:break-all;"><a href="${escapeHtml(data.reportUrl)}" style="color:#4338ca;text-decoration:underline;">${escapeHtml(data.reportUrl)}</a></p>
-                <p style="margin:0;color:#94a3b8;font-size:11.5px;line-height:1.65;text-align:center;">Tautan laporan berlaku 30 hari sejak dibuat. Jangan teruskan tautan ini kepada pihak yang tidak berkepentingan.</p>
+                ${attachmentBlock}
               </td>
             </tr>
             <tr>

@@ -118,7 +118,7 @@ Setelah migrasi berhasil, atur `ADMIN_EMAIL`, `ADMIN_PASSWORD`, dan opsional `AD
 - `src/app/laporan/[token]/page.tsx` — laporan eksternal read-only.
 - `src/app/kirim-laporan/page.tsx` — komposer email laporan dengan pratinjau.
 - `src/app/api/reports/send/route.ts` — pembuatan tautan read-only, PDF, dan pengiriman email.
-- `src/lib/report-pdf.ts` — penyusun dokumen PDF laporan (A4, satu halaman).
+- `src/lib/report-pdf.ts` — penyusun dokumen PDF laporan (A4, multi-halaman dengan header tabel berulang).
 - `src/lib/report-email.ts` — template email HTML dan teks.
 - `src/lib/investigations.ts` — skema formulir, validasi, dan kalkulasi epidemiologi.
 - `src/db/schema.ts` — skema Drizzle untuk pengguna, investigasi, baris formulir, kalkulasi, dan token laporan.

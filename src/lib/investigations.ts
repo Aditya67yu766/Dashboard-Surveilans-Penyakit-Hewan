@@ -1,3 +1,52 @@
+import { todayInWib } from "./datetime";
+
+export type Attachment = {
+  name: string;
+  type: string;
+  size: number;
+  dataUrl: string;
+};
+
+export const ATTACHMENT_ACCEPT = ".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png";
+export const ATTACHMENT_MAX_BYTES = 5 * 1024 * 1024;
+export const ATTACHMENT_ALLOWED_TYPES = new Set(["application/pdf", "image/jpeg", "image/png"]);
+export const ATTACHMENT_ALLOWED_EXT = new Set([".pdf", ".jpg", ".jpeg", ".png"]);
+
+export function parseAttachments(value: FieldValue | undefined): Attachment[] {
+  if (typeof value !== "string" || !value.trim()) return [];
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.flatMap((item) => {
+      if (!item || typeof item !== "object") return [];
+      const record = item as Record<string, unknown>;
+      const name = typeof record.name === "string" ? record.name : "";
+      const type = typeof record.type === "string" ? record.type : "";
+      const size = typeof record.size === "number" ? record.size : 0;
+      const dataUrl = typeof record.dataUrl === "string" ? record.dataUrl : "";
+      if (!name || !dataUrl || !dataUrl.startsWith("data:")) return [];
+      return [{ name, type, size, dataUrl }];
+    });
+  } catch {
+    return [];
+  }
+}
+
+export function formatAttachmentSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+export function isImageAttachment(attachment: Attachment): boolean {
+  return attachment.type.startsWith("image/") || /\.(jpg|jpeg|png)$/i.test(attachment.name);
+}
+
+export function attachmentExtension(name: string): string {
+  const match = /\.([^.]+)$/.exec(name.trim().toLowerCase());
+  return match ? `.${match[1]}` : "";
+}
+
 export type FieldValue = string | number | boolean | string[];
 export type FormRow = Record<string, string>;
 export type FieldType =
@@ -6,26 +55,82 @@ export type FieldType =
   | "date"
   | "datetime-local"
   | "number"
+  | "decimal"
   | "select"
   | "multiselect"
-  | "boolean";
+  | "choice"
+  | "list"
+  | "boolean"
+  | "file";
+
+export type FieldCondition = {
+  key: string;
+  includes?: string;
+  minCount?: number;
+  equals?: string;
+};
 
 export type FieldDefinition = {
   key: string;
   label: string;
   type?: FieldType;
   required?: boolean;
+  showWhen?: FieldCondition;
+  hideWhen?: FieldCondition;
+  fullWidth?: boolean;
   options?: string[];
   placeholder?: string;
+  addLabel?: string;
   min?: number;
   max?: number;
   step?: number;
+  accept?: string;
+  maxSizeMB?: number;
 };
+
+export type TableOptionGroup = {
+  label: string;
+  options: string[];
+};
+
+export type GroupedTableOption = {
+  group: string;
+  label: string;
+  value: string;
+};
+
+/**
+ * Membentuk opsi tabel yang dikelompokkan per unit laboratorium.
+ * Nilai disimpan bersama nama laboratorium agar uji yang sama pada dua lab
+ * (mis. ALT Enumerasi di Bakteriologi dan Kesmavet) tidak saling menimpa.
+ */
+export function groupedTableOptions(groups: TableOptionGroup[]): GroupedTableOption[] {
+  return groups.flatMap((group) =>
+    group.options.map((option) => ({
+      group: group.label,
+      label: option,
+      value: `${group.label} · ${option}`,
+    })),
+  );
+}
 
 export type TableDefinition = {
   key: string;
   title: string;
-  columns: { key: string; label: string; type?: "number" | "date" | "select"; options?: string[] }[];
+  columns: {
+    key: string;
+    label: string;
+    type?: "number" | "date" | "select";
+    options?: string[];
+    optionGroups?: TableOptionGroup[];
+    optionsFrom?: "populationSpecies" | "animalIds";
+    suggestionsFrom?: "species";
+    showWhenRow?: { key: string; equals: string };
+    computed?: boolean;
+    min?: number;
+    max?: number;
+    step?: number;
+  }[];
 };
 
 export type FormSection = {
@@ -123,10 +228,10 @@ export const formSections: FormSection[] = [
         required: true,
         options: options("Laporan peternak", "Laporan petugas", "Surveilans", "Hasil lab", "Media", "Lainnya"),
       }),
-      field("tgl_laporan_diterima", "Tanggal laporan diterima", "datetime-local", { required: true }),
+      field("tgl_laporan_diterima", "Tanggal laporan diterima", "date", { required: true }),
       field("nama_pelapor", "Nama pelapor", "text", { required: true }),
-      field("kontak_pelapor", "Kontak pelapor", "text", { required: true }),
-      field("tgl_investigasi_mulai", "Tanggal investigasi mulai", "datetime-local", { required: true }),
+      field("kontak_pelapor", "Kontak pelapor", "text"),
+      field("tgl_investigasi_mulai", "Tanggal investigasi mulai", "date", { required: true }),
       field("jenis_investigasi", "Jenis investigasi", "select", {
         required: true,
         options: options("tunggal", "klaster", "penelusuran", "tindak_lanjut_lab"),
@@ -154,19 +259,31 @@ export const formSections: FormSection[] = [
     title: "Lokasi kejadian",
     subtitle: "Lokasi, koordinat, dan kondisi lingkungan.",
     fields: [
-      field("provinsi", "Provinsi", "text", { required: true }),
-      field("kabupaten", "Kabupaten", "text", { required: true }),
-      field("kecamatan", "Kecamatan", "text", { required: true }),
-      field("desa", "Desa", "text", { required: true }),
+      field("provinsi", "Provinsi", "select", { required: true }),
+      field("kabupaten", "Kabupaten", "select", { required: true }),
+      field("kecamatan", "Kecamatan", "select", { required: true }),
+      field("desa", "Desa", "select", { required: true }),
       field("alamat_lengkap", "Alamat lengkap", "textarea"),
-      field("koordinat_lat", "Latitude", "number", { min: -90, max: 90, step: 0.000001 }),
-      field("koordinat_lng", "Longitude", "number", { min: 90, max: 141, step: 0.000001 }),
+      field("koordinat_lat", "Latitude", "decimal", { min: -90, max: 90 }),
+      field("koordinat_lng", "Longitude", "decimal", { min: 90, max: 141 }),
       field("tipe_lokasi", "Tipe lokasi", "multiselect", {
         required: true,
         options: options("Kandang rakyat", "Peternakan komersial", "Penggembalaan", "Pasar hewan", "RPH/RPU", "Pengepul", "Konservasi", "Lain"),
       }),
+      field("tipe_lokasi_lain", "Tipe lokasi lainnya", "text", {
+        required: true,
+        showWhen: { key: "tipe_lokasi", includes: "Lain" },
+        placeholder: "Tuliskan tipe lokasi lainnya",
+        fullWidth: true,
+      }),
       field("kondisi_lingkungan", "Kondisi lingkungan", "multiselect", {
-        options: options("Sawah", "Rawa", "Sungai", "Hutan", "Permukiman padat", "Dataran tinggi"),
+        options: options("Sawah", "Rawa", "Sungai", "Hutan", "Permukiman padat", "Dataran tinggi", "Lain"),
+      }),
+      field("kondisi_lingkungan_lain", "Kondisi lingkungan lainnya", "text", {
+        required: true,
+        showWhen: { key: "kondisi_lingkungan", includes: "Lain" },
+        placeholder: "Tuliskan kondisi lingkungan lainnya",
+        fullWidth: true,
       }),
       field("cuaca_2minggu", "Cuaca dua minggu terakhir", "textarea"),
       field("jarak_permukiman_m", "Jarak permukiman (m)", "number", { min: 0 }),
@@ -179,9 +296,15 @@ export const formSections: FormSection[] = [
     title: "Pemilik & peternakan",
     subtitle: "Data pemilik, usaha, dan praktik pemeliharaan.",
     fields: [
-      field("pemilik_nama", "Nama pemilik", "text", { required: true }),
-      field("pemilik_kontak", "Kontak pemilik", "text", { required: true }),
-      field("pengelola_nama", "Nama pengelola"),
+      field("pemilik_nama", "Nama pemilik", "list", {
+        required: true,
+        placeholder: "Nama pemilik",
+        addLabel: "Tambah pemilik",
+      }),
+      field("pemilik_kontak", "Kontak pemilik", "text"),
+      field("pengelola_nama", "Nama pengelola", "text", {
+        showWhen: { key: "pemilik_nama", minCount: 2 },
+      }),
       field("tipe_usaha", "Tipe usaha", "select", { required: true, options: options("rakyat", "kelompok", "komersial", "pedagang") }),
       field("sistem_pemeliharaan", "Sistem pemeliharaan", "select", {
         required: true,
@@ -189,12 +312,16 @@ export const formSections: FormSection[] = [
       }),
       field("lama_beternak_tahun", "Lama beternak (tahun)", "number", { min: 0, step: 0.1 }),
       field("biosekuriti", "Praktik biosekuriti", "multiselect", {
-        options: options("Pagar", "Desinfeksi", "Kandang isolasi", "Ganti pakaian", "Pembuangan bangkai aman", "Tidak ada"),
+        options: options("Pagar", "Desinfeksi", "Kandang isolasi", "Ganti pakaian", "Lainnya"),
+      }),
+      field("biosekuriti_lain", "Praktik biosekuriti lainnya", "text", {
+        showWhen: { key: "biosekuriti", includes: "Lainnya" },
+        placeholder: "Tuliskan praktik biosekuriti lainnya",
+        fullWidth: true,
       }),
       field("sumber_pakan", "Sumber pakan", "textarea"),
       field("sumber_air", "Sumber air"),
       field("pengelolaan_limbah", "Pengelolaan limbah", "textarea"),
-      field("petugas_keswan", "Petugas kesehatan hewan"),
     ],
   },
   {
@@ -230,15 +357,14 @@ export const formSections: FormSection[] = [
         title: "Lampiran 1 · Line listing",
         columns: [
           { key: "id_hewan", label: "ID hewan" },
-          { key: "spesies", label: "Spesies" },
+          { key: "spesies", label: "Spesies", type: "select", optionsFrom: "populationSpecies" },
           { key: "umur", label: "Umur" },
+          { key: "satuan_umur", label: "Satuan umur", type: "select", options: options("tahun", "bulan") },
           { key: "jenis_kelamin", label: "Kelamin", type: "select", options: options("J", "B") },
-          { key: "desa_lokasi", label: "Desa" },
           { key: "tgl_sakit", label: "Tanggal sakit", type: "date" },
           { key: "tgl_mati_sembuh", label: "Tanggal mati/sembuh", type: "date" },
           { key: "status", label: "Status", type: "select", options: options("sakit", "mati", "sembuh", "sehat") },
           { key: "divaksin", label: "Divaksin?", type: "select", options: options("Ya", "Tidak") },
-          { key: "hasil_lab", label: "Hasil lab" },
         ],
       },
     ],
@@ -248,33 +374,51 @@ export const formSections: FormSection[] = [
     title: "Riwayat penyakit & tindakan",
     subtitle: "Perkembangan kasus, pengobatan, dan vaksinasi sebelumnya.",
     fields: [
-      field("penyakit_serupa_12bln", "Penyakit serupa 12 bulan terakhir?", "boolean"),
-      field("penyakit_serupa_12bln_detail", "Rincian penyakit serupa 12 bulan terakhir", "textarea"),
-      field("penyakit_serupa_sekitar", "Penyakit serupa di sekitar?", "boolean"),
-      field("penyakit_serupa_sekitar_detail", "Rincian kasus sekitar", "textarea"),
+      field("penyakit_serupa_12bln", "Penyakit serupa 12 bulan terakhir?", "choice", {
+        options: options("Ya", "Tidak ada"),
+      }),
+      field("penyakit_serupa_12bln_detail", "Rincian penyakit serupa 12 bulan terakhir", "textarea", {
+        hideWhen: { key: "penyakit_serupa_12bln", equals: "Tidak ada" },
+      }),
+      field("penyakit_serupa_sekitar", "Penyakit serupa di sekitar?", "choice", {
+        options: options("Ya", "Tidak ada"),
+      }),
+      field("penyakit_serupa_sekitar_detail", "Rincian kasus sekitar", "textarea", {
+        hideWhen: { key: "penyakit_serupa_sekitar", equals: "Tidak ada" },
+      }),
     ],
     tables: [
-      { key: "timeline", title: "Perkembangan kasus", columns: [{ key: "tgl", label: "Tanggal", type: "date" }, { key: "kejadian", label: "Kejadian" }] },
+      {
+        key: "timeline",
+        title: "Perkembangan kasus",
+        columns: [
+          { key: "tgl", label: "Tanggal", type: "date" },
+          { key: "id_hewan", label: "ID hewan", type: "select", optionsFrom: "animalIds" },
+          { key: "status", label: "Status", type: "select", options: options("sembuh", "sakit", "mati", "dijual") },
+          { key: "dijual_kemana", label: "Dijual ke mana", showWhenRow: { key: "status", equals: "dijual" } },
+          { key: "kejadian", label: "Kejadian" },
+        ],
+      },
       {
         key: "pengobatan",
         title: "Pengobatan sebelum investigasi",
         columns: [
           { key: "jenis_obat", label: "Jenis obat" },
           { key: "dosis_cara", label: "Dosis / cara" },
+          { key: "satuan_dosis", label: "Satuan dosis", type: "select", options: options("ml", "mg", "gram", "tablet", "bolus", "sachet", "dosis/ekor", "IU", "lainnya") },
           { key: "tgl_pemberian", label: "Tanggal", type: "date" },
           { key: "diberikan_oleh", label: "Diberikan oleh" },
-          { key: "hasil", label: "Hasil" },
         ],
       },
       {
         key: "vaksinasi",
-        title: "Riwayat vaksinasi & obat cacing",
+        title: "Riwayat vaksinasi",
         columns: [
           { key: "jenis_vaksin", label: "Jenis vaksin" },
           { key: "tgl_vaksinasi", label: "Tanggal", type: "date" },
           { key: "batch_produsen", label: "Batch / produsen" },
           { key: "jml_hewan", label: "Jumlah hewan", type: "number" },
-          { key: "cakupan_pct", label: "Cakupan (%)", type: "number" },
+          { key: "cakupan_pct", label: "Cakupan (%)", type: "number", computed: true },
         ],
       },
     ],
@@ -285,7 +429,6 @@ export const formSections: FormSection[] = [
     subtitle: "Pilih tanda klinis yang ditemukan dan lengkapi temuan dominan.",
     fields: [
       field("tanda_klinis", "Tanda klinis yang ditemukan", "multiselect", { required: true, options: clinicalSigns }),
-      field("jml_hewan_tanda_dominan", "Jumlah hewan dengan tanda dominan", "number", { min: 0 }),
       field("tanda_paling_menonjol", "Tanda paling menonjol", "text", { required: true }),
       field("tanda_klinis_lainnya", "Tanda klinis lainnya", "textarea"),
     ],
@@ -302,15 +445,15 @@ export const formSections: FormSection[] = [
         key: "pemeriksaan_fisik",
         title: "Hewan sampel",
         columns: [
-          { key: "id_hewan", label: "ID hewan" },
-          { key: "spesies_ras", label: "Spesies / ras" },
-          { key: "umur", label: "Umur" },
+          { key: "id_hewan", label: "ID hewan", type: "select", optionsFrom: "animalIds" },
+          { key: "spesies_ras", label: "Spesies / ras", suggestionsFrom: "species" },
+          { key: "umur", label: "Umur", type: "number", min: 0 },
+          { key: "satuan_umur", label: "Satuan umur", type: "select", options: options("tahun", "bulan") },
           { key: "jenis_kelamin", label: "Kelamin", type: "select", options: options("J", "B") },
-          { key: "bcs", label: "BCS", type: "number" },
-          { key: "suhu_c", label: "Suhu °C", type: "number" },
-          { key: "denyut_nadi", label: "Nadi / menit", type: "number" },
-          { key: "frek_napas", label: "Napas / menit", type: "number" },
-          { key: "temuan_utama", label: "Temuan utama" },
+          { key: "bcs", label: "BCS", type: "number", min: 0, step: 0.25 },
+          { key: "suhu_c", label: "Suhu (°C)", type: "number", min: 0, step: 0.1 },
+          { key: "denyut_nadi", label: "Nadi (/menit)", type: "number", min: 0 },
+          { key: "frek_napas", label: "Napas (/menit)", type: "number", min: 0 },
         ],
       },
     ],
@@ -344,23 +487,232 @@ export const formSections: FormSection[] = [
     subtitle: "Data pengambilan, pengiriman, dan hasil pemeriksaan sampel.",
     fields: [
       field("uji_cepat_lapangan", "Uji cepat lapangan", "textarea"),
-      field("lab_tujuan", "Laboratorium tujuan"),
-      field("tgl_kirim_sampel", "Tanggal kirim sampel", "datetime-local"),
-      field("cara_kirim", "Cara pengiriman"),
-      field("kondisi_sampel_diterima", "Kondisi sampel saat diterima", "textarea"),
+      field("tgl_kirim_sampel", "Tanggal kirim sampel", "date"),
+      field("cara_kirim", "Cara pengiriman", "select", {
+        options: options("Diantar langsung", "Kurir / ekspedisi", "Penjemputan oleh petugas BVet"),
+      }),
     ],
     tables: [
+      {
+        key: "lab_tujuan",
+        title: "Laboratorium tujuan",
+        columns: [
+          { key: "lab_tujuan", label: "Laboratorium tujuan", type: "select", options: options(
+            "Bakteriologi",
+            "Bioteknologi",
+            "Parasitologi",
+            "Patologi",
+            "Virologi",
+            "Kesmavet",
+            "Epidemiologi",
+          ) },
+        ],
+      },
       {
         key: "spesimen",
         title: "Daftar spesimen",
         columns: [
           { key: "kode_sampel", label: "Kode sampel" },
-          { key: "asal_hewan", label: "Asal hewan" },
+          { key: "jenis_hewan", label: "Jenis hewan" },
           { key: "jenis_spesimen", label: "Jenis spesimen" },
           { key: "jumlah", label: "Jumlah", type: "number" },
-          { key: "media_pengawet", label: "Media / pengawet" },
-          { key: "uji_diminta", label: "Uji diminta" },
-          { key: "suhu_kirim", label: "Suhu kirim", type: "select", options: options("ambient", "dingin_2_8C", "beku_min20C") },
+          { key: "media_pengawet", label: "Media / pengawet", type: "select", options: options(
+            "Alkohol",
+            "Aseton",
+            "Beku",
+            "Buffered Peptone Water (BPW)",
+            "EDTA",
+            "Formalin",
+            "Garam",
+            "Gliserin",
+            "Heparin",
+            "Methyparaben",
+            "NaCl",
+            "NaOH",
+            "NBF 10%",
+            "Nutrient Broth",
+            "PBS",
+            "segar",
+            "tidak diketahui",
+            "Transport medium",
+            "VTM",
+          ) },
+          {
+            key: "uji_diminta",
+            label: "Uji diminta (per lab)",
+            type: "select",
+            optionGroups: [
+              {
+                label: "Virologi",
+                options: options(
+                  "AI H5 (2.1.3) HA-HI",
+                  "AI H5 (2.1.3) Isolasi",
+                  "AI H5 (2.3.2) HA-HI",
+                  "AI H5 (2.3.2) Isolasi",
+                  "AI H9 HA-HI",
+                  "AI Isolasi",
+                  "African Horse Sickness (AHS) ELISA Ab",
+                  "African Swine Fever (ASF) ELISA Ab",
+                  "Bovine Viral Diarrhea (BVD) ELISA Ab",
+                  "Bovine Viral Diarrhea (BVD) ELISA Ag",
+                  "Classical Swine Fever (CSF) ELISA Ab",
+                  "Classical Swine Fever (CSF) ELISA Ag",
+                  "Enzootic Bovine Leukosis (EBL) ELISA Ab",
+                  "Enzootic Bovine Leukosis (EBL) AGID Ab",
+                  "Infectious Bovine Rhinotracheitis (IBR) ELISA Ab",
+                  "Infectious Bronchitis (IB) ELISA Ab",
+                  "Infectious Bursal Disease (IBD) ELISA Ab",
+                  "JE ELISA Ab",
+                  "Jembrana Disease ELISA Ab",
+                  "Lumpy Skin Disease (LSD) ELISA Ab",
+                  "Newcastle Disease (ND) HA-HI",
+                  "Newcastle Disease (ND) Isolasi",
+                  "Nipah ELISA Ab",
+                  "Penyakit Mulut dan Kuku (PMK) NSP ELISA Ab",
+                  "Penyakit Mulut dan Kuku (PMK) SP Serotipe O ELISA Ab",
+                  "Peste des Petits Ruminants (PPR) ELISA Ab",
+                  "Porcine Respiratory and Reproductive Syndrome (PRRS) ELISA Ab",
+                  "Rabies ELISA Ab",
+                  "Rabies FAT",
+                  "Rabies Pewarnaan Seller's",
+                ),
+              },
+              {
+                label: "Bakteriologi",
+                options: options(
+                  "ALT Enumerasi",
+                  "AST Antimikroba (Bacillus cereus, Bacillus subtilis, E. coli, Jamur, Salmonella spp., Staphylococcus aureus, Vibrio sp.) Disk Diffusion",
+                  "AST Disk Diffusion",
+                  "Bacillus anthracis: Isolasi dan Identifikasi, Pewarnaan Giemsa, Pewarnaan Gram, Pewarnaan Methylene Blue",
+                  "Bakteri Isolasi dan Identifikasi",
+                  "Bakteri Pewarnaan Gram",
+                  "Bakteri Tahan Asam Pewarnaan Ziehl-Neelsen",
+                  "Brucella abortus CFT",
+                  "Brucella abortus RBT",
+                  "Brucella melitensis CFT",
+                  "Brucella melitensis RBT",
+                  "Brucella spp. ELISA Antibodi",
+                  "Campylobacter foetus Isolasi dan Identifikasi",
+                  "Campylobacter spp. Isolasi dan Identifikasi",
+                  "Clostridium sp. Isolasi dan Identifikasi",
+                  "Coliform MPN",
+                  "Coxiella burnetii (Q Fever) ELISA Ab",
+                  "E. coli Isolasi dan Identifikasi",
+                  "E. coli MPN",
+                  "Jamur Isolasi dan Identifikasi (Mamalia)",
+                  "Jamur Isolasi dan Identifikasi (Unggas)",
+                  "Kapang Isolasi dan Identifikasi",
+                  "Leptospira sp. Isolasi dan Identifikasi",
+                  "Mycoplasma gallisepticum Rapid Test Aglutinasi",
+                  "Paratuberculosis ELISA Antibodi",
+                  "Pasteurella multocida Serotype B:2 ELISA Antibodi",
+                  "Pasteurella multocida Serotype B:2 Isolasi dan Identifikasi",
+                  "Salmonella Enteritidis Isolasi dan Identifikasi",
+                  "Salmonella Pullorum Isolasi dan Identifikasi",
+                  "Salmonella Pullorum Rapid Test Aglutinasi",
+                  "Salmonella spp. Isolasi dan Identifikasi",
+                  "Staphylococcus aureus Isolasi dan Identifikasi",
+                  "Streptococcus equi Isolasi dan Identifikasi",
+                ),
+              },
+              {
+                label: "Bioteknologi (PCR)",
+                options: options(
+                  "African Horse Sickness (AHS) qRT-PCR",
+                  "African Swine Fever (ASF) qPCR",
+                  "Avian Influenza (AI) Subtipe H5 (2.1.3), H5 (2.3.2), H5 qRT-PCR, H5 cRT-PCR, H9, N1, N2 qRT-PCR",
+                  "Bovine Ephemeral Fever (BEF) cRT-PCR",
+                  "Bovine Viral Diarrhea (BVD) cRT-PCR dan qRT-PCR",
+                  "Brucella abortus cPCR",
+                  "Caprine Arthritis and Encephalitis (CAE) qPCR",
+                  "Classical Swine Fever (CSF) qRT-PCR",
+                  "Coronavirus cRT-PCR",
+                  "FIP qRT-PCR",
+                  "Herpesvirus cPCR",
+                  "Identifikasi Spesies cPCR/qPCR (Ayam, Babi, Kerbau, Lebah, Sapi, Tikus, Unggas)",
+                  "Infectious Bovine Rhinotracheitis (IBR) cPCR",
+                  "Infectious Bronchitis (IB) cRT-PCR",
+                  "Influenza A cRT-PCR dan qRT-PCR",
+                  "Jembrana Disease Virus (JDV) cRT-PCR dan qRT-PCR",
+                  "Lumpy Skin Disease (LSD) qPCR",
+                  "MCF cPCR",
+                  "Mycobacterium tuberculosis cPCR",
+                  "Newcastle Disease Virus (ND) cRT-PCR dan qRT-PCR",
+                  "Paramyxovirus cRT-PCR",
+                  "Paratuberculosis cPCR dan qPCR",
+                  "Pasteurella multocida Serotype B:2 cPCR",
+                  "Penyakit Mulut dan Kuku (PMK) qRT-PCR",
+                  "Peste des Petits Ruminants (PPR) cRT-PCR dan qRT-PCR",
+                  "Rabies cRT-PCR",
+                  "SARS-CoV-2 qRT-PCR",
+                  "Swine Influenza H1N1 qRT-PCR",
+                  "Toxoplasma sp. cPCR",
+                  "Trypanosoma sp. cPCR",
+                ),
+              },
+              {
+                label: "Patologi",
+                options: options(
+                  "African Swine Fever (ASF) Imunohistokimia",
+                  "Amonia Toksikologi Kuantitatif",
+                  "Avian Influenza H5N1 Imunohistokimia",
+                  "Darah Rutin Hematology Analyzer",
+                  "Differential Leukocyte Count",
+                  "Herbisida Toksikologi Kualitatif",
+                  "Kadar Albumin, Fosfor, Kalsium, Kreatinin, Magnesium, SGOT, SGPT, Trigliserida Darah (Spektrofotometri)",
+                  "Nitrat dan Nitrit Toksikologi Kuantitatif",
+                  "PCV Hematokrit Sentrifuge",
+                  "Pembacaan Slide Histopatologi",
+                  "Pembuatan Slide Histopatologi (Pewarnaan HE)",
+                  "Pemeriksaan Sitologi Sel Darah Putih",
+                  "Perubahan Patologi Anatomi Nekropsi (Hewan Besar, Hewan Kecil, Kepala, Unggas)",
+                  "Rodensida Toksikologi Kualitatif",
+                  "Sianida Toksikologi Kualitatif",
+                  "Total Protein Refraktometer",
+                  "Uji Histopatologi",
+                  "Ureum Darah Spektrofotometer",
+                ),
+              },
+              {
+                label: "Parasitologi",
+                options: options(
+                  "Cacing Identifikasi (umum, Mc Master, Metode Apung, Natif, Sedimentasi, Whitlock)",
+                  "Eimeria sp. Identifikasi (Apung, Mc Master, Natif, Whitlock)",
+                  "Ektoparasit Identifikasi",
+                  "Microfilaria Microhematocrit",
+                  "Parasit Darah Identifikasi",
+                  "Toxoplasma sp. Aglutinasi IgG dan IgM",
+                  "Toxoplasma sp. Kultur",
+                  "Trichomonas sp. Sedimentasi/Mikroskopis",
+                  "Trypanosoma sp. Giemsa",
+                  "Trypanosoma sp. Biologis (In vivo)",
+                  "Trypanosoma sp. Microhematocrit (MHCT)",
+                ),
+              },
+              {
+                label: "Kesmavet",
+                options: options(
+                  "ALT Enumerasi",
+                  "Borax Kualitatif",
+                  "Campylobacter spp. Isolasi dan Identifikasi",
+                  "Coliform Enumerasi",
+                  "Coliform MPN",
+                  "E. coli Enumerasi",
+                  "E. coli Isolasi dan Identifikasi",
+                  "E. coli MPN",
+                  "Enterobacteriaceae Enumerasi",
+                  "Formalin Kualitatif",
+                  "Kesegaran Susu Segar Uji Alkohol",
+                  "Organoleptik Daging, Susu, dan Telur",
+                  "Residu Antibiotik 4 Golongan Bioassay (Manual)",
+                  "Salmonella spp. Isolasi dan Identifikasi",
+                  "Staphylococcus aureus Enumerasi",
+                  "Uji Awal Kebusukan (Postma)",
+                ),
+              },
+            ],
+          },
+          { key: "suhu_kirim", label: "Suhu kirim", type: "select", options: options("normal", "dingin_2_8C", "beku_min20C") },
         ],
       },
     ],
@@ -410,7 +762,7 @@ export const formSections: FormSection[] = [
         columns: [
           { key: "pemilik_lokasi", label: "Pemilik / lokasi" },
           { key: "jarak_m", label: "Jarak (m)", type: "number" },
-          { key: "spesies", label: "Spesies" },
+          { key: "spesies", label: "Spesies", suggestionsFrom: "species" },
           { key: "populasi", label: "Populasi", type: "number" },
           { key: "ada_hewan_sakit", label: "Ada hewan sakit?", type: "select", options: options("Ya", "Tidak") },
         ],
@@ -420,8 +772,9 @@ export const formSections: FormSection[] = [
   {
     id: "K",
     title: "Zoonosis & kesehatan masyarakat",
-    subtitle: "Paparan manusia dan tindak lanjut kesehatan masyarakat.",
+    subtitle: "Paparan manusia dan tindak lanjut kesehatan masyarakat. Lewati bagian ini bila kasus bukan zoonosis.",
     fields: [
+      field("zoonosis_terkait", "Kasus ini termasuk zoonosis?", "boolean"),
       field("zoonosis_kontak_orang", "Jumlah orang kontak", "number", { min: 0 }),
       field("zoonosis_orang_bergejala", "Orang bergejala", "textarea"),
       field("zoonosis_produk_dijual", "Produk hewan dijual?", "boolean"),
@@ -435,9 +788,9 @@ export const formSections: FormSection[] = [
   {
     id: "L",
     title: "Diagnosis & status kasus",
-    subtitle: "Tetapkan diagnosis kerja, definisi kasus, dan status.",
+    subtitle: "Tetapkan diagnosis, definisi kasus, dan status.",
     fields: [
-      field("diagnosis_kerja", "Diagnosis kerja", "text", { required: true }),
+      field("diagnosis_kerja", "Diagnosis", "text", { required: true }),
       field("diagnosis_banding", "Diagnosis banding (pisahkan dengan koma)", "text"),
       field("dasar_penetapan", "Dasar penetapan", "multiselect", {
         required: true,
@@ -473,8 +826,8 @@ export const formSections: FormSection[] = [
         options: options("Dinas kabupaten/kota", "Dinas provinsi", "Balai Veteriner", "Dinas Kesehatan", "Lainnya"),
       }),
       field("tgl_pemberitahuan", "Tanggal pemberitahuan", "date"),
-      field("dilaporkan_sisinfo", "Dilaporkan ke SISINFO?", "boolean"),
-      field("no_laporan_sisinfo", "Nomor laporan SISINFO"),
+      field("dilaporkan_sisinfo", "Dilaporkan ke iSIKHNAS?", "boolean"),
+      field("no_laporan_sisinfo", "Nomor laporan iSIKHNAS"),
     ],
     tables: [
       {
@@ -519,7 +872,11 @@ export const formSections: FormSection[] = [
       field("infectious_period_hari", "Periode infeksius (hari)", "number", { min: 0.1, step: 0.1 }),
       field("contact_rate", "Laju kontak per hewan / hari", "number", { min: 0, step: 0.1 }),
       field("prob_transmisi", "Probabilitas transmisi", "number", { min: 0, max: 1, step: 0.01 }),
-      field("lampiran_catatan", "Keterangan lampiran foto / sketsa", "textarea"),
+      field("lampiran_foto", "Lampiran foto / sketsa", "file", {
+        accept: ".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png",
+        maxSizeMB: 5,
+      }),
+      field("lampiran_catatan", "Keterangan lampiran (opsional)", "textarea"),
     ],
   },
 ];
@@ -621,8 +978,8 @@ export type Investigation = {
 const fieldDefaults = (): Record<string, FieldValue> => {
   const values: Record<string, FieldValue> = {
     provinsi: "Lampung",
-    tgl_laporan_diterima: new Date().toISOString().slice(0, 16),
-    tgl_investigasi_mulai: new Date().toISOString().slice(0, 16),
+    tgl_laporan_diterima: todayInWib(),
+    tgl_investigasi_mulai: todayInWib(),
     contact_rate: 5,
     prob_transmisi: 0.3,
     infectious_period_hari: 7,
@@ -640,17 +997,80 @@ const fieldDefaults = (): Record<string, FieldValue> => {
   };
   for (const section of formSections) {
     for (const definition of section.fields) {
+      if (definition.key === "zoonosis_terkait") continue;
       if (!(definition.key in values)) {
-        values[definition.key] = definition.type === "multiselect" ? [] : definition.type === "boolean" ? false : "";
+        values[definition.key] = definition.type === "multiselect" || definition.type === "list"
+          ? []
+          : definition.type === "boolean"
+            ? false
+            : "";
       }
     }
   }
   return values;
 };
 
+const dateFieldKeys = new Set(
+  formSections.flatMap((section) => section.fields).filter((definition) => definition.type === "date").map((definition) => definition.key),
+);
+
+/**
+ * Menyelaraskan nilai tanggal lama (yang mungkin masih menyimpan jam) menjadi
+ * format YYYY-MM-DD agar input date tidak tampil kosong dan laporan tidak
+ * menampilkan jam yang sudah dihapus.
+ */
+export function normalizeLegacyDates(investigation: Investigation): Investigation {
+  let changed = false;
+  const fields = { ...investigation.fields };
+  let tables = investigation.tables;
+  for (const key of dateFieldKeys) {
+    const value = fields[key];
+    if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}[T\s]/.test(value)) {
+      fields[key] = value.slice(0, 10);
+      changed = true;
+    }
+  }
+  // Data lama menyimpan nama pemilik sebagai satu teks; ubah ke daftar agar bisa ditambah.
+  if (typeof fields.pemilik_nama === "string") {
+    const owner = fields.pemilik_nama.trim();
+    fields.pemilik_nama = owner ? [owner] : [];
+    changed = true;
+  }
+  // Data lama menyimpan pertanyaan penyakit serupa sebagai boolean; ubah ke pilihan Ya/Tidak ada.
+  for (const key of ["penyakit_serupa_12bln", "penyakit_serupa_sekitar"]) {
+    const value = fields[key];
+    if (typeof value === "boolean") {
+      fields[key] = value ? "Ya" : "Tidak ada";
+      changed = true;
+    }
+  }
+  // Data lama menyimpan satu laboratorium tujuan sebagai teks; pindahkan ke tabel agar bisa ditambah.
+  if (typeof fields.lab_tujuan === "string") {
+    const lab = fields.lab_tujuan.trim();
+    delete fields.lab_tujuan;
+    changed = true;
+    if (lab) {
+      const current = tables.lab_tujuan ?? [];
+      if (!current.some((row) => String(row.lab_tujuan ?? "").trim() === lab)) {
+        tables = { ...tables, lab_tujuan: [...current, { lab_tujuan: lab }] };
+      }
+    }
+  }
+  // Data lama memakai istilah "ambient" untuk suhu kirim normal.
+  const specimenRows = tables.spesimen;
+  if (specimenRows?.some((row) => row.suhu_kirim === "ambient")) {
+    tables = {
+      ...tables,
+      spesimen: specimenRows.map((row) => row.suhu_kirim === "ambient" ? { ...row, suhu_kirim: "normal" } : row),
+    };
+    changed = true;
+  }
+  return changed ? { ...investigation, fields, tables } : investigation;
+}
+
 export function createInvestigation(): Investigation {
   const now = new Date();
-  const day = now.toISOString().slice(0, 10).replaceAll("-", "");
+  const day = todayInWib().replaceAll("-", "");
   const token = `${day}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
   const tables: Record<string, FormRow[]> = {};
   for (const section of formSections) {
@@ -679,15 +1099,15 @@ export function getTotals(investigation: Investigation) {
   const rows = investigation.tables.populasi ?? [];
   const totals = rows.reduce(
     (result, row) => ({
-      population: result.population + (Number(row.populasi_berisiko) || 0),
-      sick: result.sick + (Number(row.jml_sakit) || 0),
-      dead: result.dead + (Number(row.jml_mati) || 0),
-      culled: result.culled + (Number(row.jml_dipotong_paksa) || 0),
-      healthy: result.healthy + (Number(row.jml_sehat_saat_ini) || 0),
+      population: result.population + safeCount(row.populasi_berisiko),
+      sick: result.sick + safeCount(row.jml_sakit),
+      dead: result.dead + safeCount(row.jml_mati),
+      culled: result.culled + safeCount(row.jml_dipotong_paksa),
+      healthy: result.healthy + safeCount(row.jml_sehat_saat_ini),
     }),
     { population: 0, sick: 0, dead: 0, culled: 0, healthy: 0 },
   );
-  const rate = (numerator: number, denominator: number) => denominator > 0 ? (numerator / denominator) * 100 : 0;
+  const rate = (numerator: number, denominator: number) => Number.isFinite(numerator) && Number.isFinite(denominator) && denominator > 0 ? (numerator / denominator) * 100 : 0;
   return {
     ...totals,
     morbidity: rate(totals.sick, totals.population),
@@ -696,12 +1116,119 @@ export function getTotals(investigation: Investigation) {
   };
 }
 
+/**
+ * Mengubah nilai isian menjadi angka yang aman untuk perhitungan. Nilai kosong,
+ * bukan angka, negatif, atau tak hingga dianggap 0 agar tabel dan grafik tidak
+ * pernah menampilkan NaN/Infinity.
+ */
+function safeCount(value: unknown): number {
+  const numeric = Number(value);
+  return Number.isFinite(numeric) && numeric > 0 ? numeric : 0;
+}
+
+/** Pembulatan satu desimal tanpa overflow untuk angka yang sangat besar. */
+function round1(value: number): number {
+  return Number.isFinite(value) ? Number(value.toFixed(1)) : 0;
+}
+
+export function getHealthyPopulation(investigation: Investigation): number {
+  return (investigation.tables.populasi ?? []).reduce(
+    (sum, row) => sum + safeCount(row.jml_sehat_saat_ini),
+    0,
+  );
+}
+
+// Cakupan vaksinasi = jumlah hewan divaksinasi ÷ total hewan sehat (Bagian D) × 100.
+export function calculateVaccinationCoverage(vaccinated: unknown, healthyPopulation: number): number | null {
+  const count = Number(vaccinated);
+  if (!Number.isFinite(count) || count <= 0 || healthyPopulation <= 0) return null;
+  return (count / healthyPopulation) * 100;
+}
+
+export function formatCoverage(value: number | null): string {
+  if (value === null) return "";
+  return String(Math.round(value * 10) / 10);
+}
+
+export function syncVaccinationCoverage(investigation: Investigation): Investigation {
+  const rows = investigation.tables.vaksinasi;
+  if (!rows) return investigation;
+  const healthy = getHealthyPopulation(investigation);
+  return {
+    ...investigation,
+    tables: {
+      ...investigation.tables,
+      vaksinasi: rows.map((row) => ({
+        ...row,
+        cakupan_pct: formatCoverage(calculateVaccinationCoverage(row.jml_hewan, healthy)),
+      })),
+    },
+  };
+}
+
+export function syncLineListingDate(
+  rows: FormRow[],
+  column: string,
+  previousDate: string,
+  nextDate: string,
+): FormRow[] {
+  if (!nextDate || previousDate === nextDate) return rows;
+  let changed = false;
+  const updated = rows.map((row) => {
+    const current = row[column] ?? "";
+    if (current !== "" && current !== previousDate) return row;
+    if (current === nextDate) return row;
+    changed = true;
+    return { ...row, [column]: nextDate };
+  });
+  return changed ? updated : rows;
+}
+
+export function syncLineListingFirstSickDate(
+  rows: FormRow[],
+  previousDate: string,
+  nextDate: string,
+): FormRow[] {
+  return syncLineListingDate(rows, "tgl_sakit", previousDate, nextDate);
+}
+
+export function nextUnusedAnimalId(animalIds: string[], usedIds: string[]): string | undefined {
+  const used = new Set(usedIds.map((id) => id.trim()).filter(Boolean));
+  return animalIds.find((id) => !used.has(id));
+}
+
+export function getAnimalIds(investigation: Investigation): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const tableKey of ["line_listing", "pemeriksaan_fisik"]) {
+    for (const row of investigation.tables[tableKey] ?? []) {
+      const id = String(row.id_hewan ?? "").trim();
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      result.push(id);
+    }
+  }
+  return result;
+}
+
+export function getPopulationSpecies(investigation: Investigation): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const row of investigation.tables.populasi ?? []) {
+    const raw = (row.spesies_lain || (row.spesies === "lain" ? "" : row.spesies) || "").trim();
+    if (!raw || seen.has(raw)) continue;
+    seen.add(raw);
+    result.push(raw);
+  }
+  return result;
+}
+
 export function getSpeciesCalculations(investigation: Investigation) {
-  const rate = (numerator: number, denominator: number) => denominator > 0 ? (numerator / denominator) * 100 : 0;
+  const rate = (numerator: number, denominator: number) => Number.isFinite(numerator) && Number.isFinite(denominator) && denominator > 0 ? (numerator / denominator) * 100 : 0;
   return (investigation.tables.populasi ?? []).map((row) => {
-    const population = Number(row.populasi_berisiko) || 0;
-    const sick = Number(row.jml_sakit) || 0;
-    const dead = Number(row.jml_mati) || 0;
+    const population = safeCount(row.populasi_berisiko);
+    const sick = safeCount(row.jml_sakit);
+    const dead = safeCount(row.jml_mati);
     return {
       species: row.spesies_lain || row.spesies || "Belum dipilih",
       population,
@@ -716,15 +1243,16 @@ export function getSpeciesCalculations(investigation: Investigation) {
 
 export function getEpidemiology(investigation: Investigation, horizon = 30) {
   const total = getTotals(investigation);
-  const days = Math.max(1, Math.round(horizon));
-  const period = Number(investigation.fields.infectious_period_hari) || 0;
-  const contactRate = Number(investigation.fields.contact_rate) || 0;
-  const transmission = Number(investigation.fields.prob_transmisi) || 0;
-  const r0 = period > 0 ? contactRate * transmission * period : null;
+  const days = Math.min(365, Math.max(1, Math.round(Number.isFinite(horizon) ? horizon : 30)));
+  const period = safeCount(investigation.fields.infectious_period_hari);
+  const contactRate = safeCount(investigation.fields.contact_rate);
+  const transmission = safeCount(investigation.fields.prob_transmisi);
+  const estimatedR0 = period > 0 ? contactRate * transmission * period : null;
+  const r0 = estimatedR0 !== null && Number.isFinite(estimatedR0) ? estimatedR0 : null;
   const susceptible = Math.max(total.population - total.sick - total.dead - total.culled, 0);
   const initialInfected = Math.min(total.sick, total.population);
   const removed = Math.max(total.dead + total.culled, 0);
-  const beta = r0 !== null && period > 0 ? r0 / period : 0;
+  const beta = r0 !== null && period > 0 ? Math.min(r0 / period, 1e9) : 0;
   const gamma = period > 0 ? 1 / period : 0;
   let susceptibleNow = Math.max(susceptible, 0);
   let infectedNow = initialInfected;
@@ -735,9 +1263,9 @@ export function getEpidemiology(investigation: Investigation, horizon = 30) {
   for (let day = 0; day < days; day += 1) {
     sir.push({
       day: day + 1,
-      susceptible: Math.round(susceptibleNow * 10) / 10,
-      infected: Math.round(infectedNow * 10) / 10,
-      removed: Math.round(removedNow * 10) / 10,
+      susceptible: round1(susceptibleNow),
+      infected: round1(infectedNow),
+      removed: round1(removedNow),
     });
     if (infectedNow > peak) {
       peak = infectedNow;
@@ -750,52 +1278,258 @@ export function getEpidemiology(investigation: Investigation, horizon = 30) {
       if (population <= 0) break;
       const newInfections = beta * susceptibleNow * infectedNow / population * dt;
       const recoveries = gamma * infectedNow * dt;
-      susceptibleNow = Math.max(0, susceptibleNow - newInfections);
-      infectedNow = Math.max(0, infectedNow + newInfections - recoveries);
-      removedNow += recoveries;
+      const nextSusceptible = Math.max(0, susceptibleNow - newInfections);
+      const nextInfected = Math.max(0, infectedNow + newInfections - recoveries);
+      const nextRemoved = removedNow + recoveries;
+      if (!Number.isFinite(nextSusceptible) || !Number.isFinite(nextInfected) || !Number.isFinite(nextRemoved)) break;
+      susceptibleNow = nextSusceptible;
+      infectedNow = nextInfected;
+      removedNow = nextRemoved;
     }
   }
   return { ...total, r0, sir, peak: Math.round(peak), peakDay };
 }
 
-export function validationIssues(investigation: Investigation): string[] {
-  const issues: string[] = [];
+/**
+ * Tanggal acuan proyeksi SIR: hari ke-1 dihitung dari tanggal kasus terakhir,
+ * lalu tanggal hewan pertama sakit, lalu tanggal laporan diterima. Dipakai untuk
+ * menampilkan tanggal kalender pada tooltip grafik.
+ */
+export function getSirAnchorDate(fields: Record<string, FieldValue>): string | null {
+  for (const key of ["tgl_kasus_terakhir", "tgl_hewan_pertama_sakit", "tgl_laporan_diterima", "tgl_investigasi_mulai"]) {
+    const value = fields[key];
+    if (typeof value === "string" && parseIsoDay(value)) return value.slice(0, 10);
+  }
+  return null;
+}
+
+export type NewCaseTrendPoint = {
+  date: string;
+  label: string;
+  full: string;
+  kasus: number;
+};
+
+const shortDayFormat = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short" });
+const longDayFormat = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "long", year: "numeric" });
+
+function parseIsoDay(value: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})(?:[T\s].*)?$/.exec(value.trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const parsed = new Date(year, month - 1, day, 12);
+  if (
+    Number.isNaN(parsed.getTime())
+    || parsed.getFullYear() !== year
+    || parsed.getMonth() !== month - 1
+    || parsed.getDate() !== day
+  ) return null;
+  return parsed;
+}
+
+function isoDay(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+/**
+ * Tren kasus baru per hari untuk dashboard.
+ *
+ * Sumber utama adalah tanggal sakit pada line listing (status "sehat" tidak
+ * dihitung). Bila sebuah investigasi belum punya baris line listing bertanggal,
+ * jumlah hewan sakit pada tabel populasi ditempatkan pada tanggal hewan
+ * pertama sakit agar data yang sudah diisi tetap terlihat.
+ */
+export function getNewCaseTrend(investigations: Investigation[], windowDays = 14): NewCaseTrendPoint[] {
+  const days = Math.max(1, Math.round(windowDays));
+  const counts = new Map<string, number>();
+  let latest = 0;
+
+  const record = (onset: Date, cases: number) => {
+    const key = isoDay(onset);
+    counts.set(key, (counts.get(key) ?? 0) + cases);
+    if (onset.getTime() > latest) latest = onset.getTime();
+  };
+
+  for (const investigation of investigations) {
+    if (investigation.status === "archived") continue;
+    const datedCases: Date[] = [];
+    for (const row of investigation.tables.line_listing ?? []) {
+      if (fieldText(row.status).toLowerCase() === "sehat") continue;
+      const onset = parseIsoDay(fieldText(row.tgl_sakit));
+      if (onset) datedCases.push(onset);
+    }
+    if (datedCases.length > 0) {
+      for (const onset of datedCases) record(onset, 1);
+      continue;
+    }
+
+    const firstSick = parseIsoDay(fieldText(investigation.fields.tgl_hewan_pertama_sakit));
+    if (!firstSick) continue;
+    const sick = (investigation.tables.populasi ?? []).reduce(
+      (total, row) => total + Math.max(Number(row.jml_sakit) || 0, 0),
+      0,
+    );
+    if (sick > 0) record(firstSick, sick);
+  }
+
+  if (!latest) return [];
+  const end = new Date(latest);
+
+  const points: NewCaseTrendPoint[] = [];
+  for (let offset = days - 1; offset >= 0; offset -= 1) {
+    const day = new Date(end.getFullYear(), end.getMonth(), end.getDate() - offset, 12);
+    const key = isoDay(day);
+    points.push({
+      date: key,
+      label: shortDayFormat.format(day),
+      full: longDayFormat.format(day),
+      kasus: counts.get(key) ?? 0,
+    });
+  }
+  return points;
+}
+
+export type ValidationIssue = {
+  message: string;
+  sectionId: string;
+  sectionIndex: number;
+  fieldKey?: string;
+  tableKey?: string;
+};
+
+export function textListValues(value: FieldValue | undefined): string[] {
+  if (Array.isArray(value)) {
+    return value.map((item) => String(item).trim()).filter(Boolean);
+  }
+  if (typeof value === "string" && value.trim()) return [value.trim()];
+  return [];
+}
+
+function matchesFieldCondition(condition: FieldCondition, fields: Record<string, FieldValue>): boolean {
+  const value = fields[condition.key];
+  if (condition.includes !== undefined) {
+    return Array.isArray(value)
+      ? value.map((item) => String(item)).includes(condition.includes)
+      : value === condition.includes;
+  }
+  if (condition.minCount !== undefined) return textListValues(value).length >= condition.minCount;
+  if (condition.equals !== undefined) return typeof value === "string" && value === condition.equals;
+  return true;
+}
+
+export function isFieldVisible(definition: FieldDefinition, fields: Record<string, FieldValue>): boolean {
+  if (definition.hideWhen && matchesFieldCondition(definition.hideWhen, fields)) return false;
+  if (!definition.showWhen) return true;
+  return matchesFieldCondition(definition.showWhen, fields);
+}
+
+/**
+ * Menggabungkan pilihan multiselect dengan isian "Lainnya" bila opsi Lain dipilih,
+ * mis. "Lain (Pasar tradisional)" untuk ditampilkan pada laporan dan ringkasan.
+ */
+export function fieldSelectionValues(
+  fields: Record<string, FieldValue>,
+  key: string,
+  detailKey: string,
+  otherOption = "Lain",
+): string[] {
+  const base = Array.isArray(fields[key]) ? fields[key].map((item) => String(item)).filter(Boolean) : [];
+  const detailValue = fields[detailKey];
+  const detail = typeof detailValue === "string" ? detailValue.trim() : "";
+  if (!detail) return base;
+  return base.map((item) => item === otherOption ? `${item} (${detail})` : item);
+}
+
+function sectionTarget(key: string, kind: "field" | "table"): { section: FormSection; index: number } {
+  const index = formSections.findIndex((section) => kind === "field"
+    ? section.fields.some((definition) => definition.key === key)
+    : (section.tables ?? []).some((table) => table.key === key));
+  const safeIndex = Math.max(index, 0);
+  return { section: formSections[safeIndex] ?? formSections[0], index: safeIndex };
+}
+
+function fieldIssue(key: string, message: string): ValidationIssue {
+  const { section, index } = sectionTarget(key, "field");
+  return { message, sectionId: section.id, sectionIndex: index, fieldKey: key };
+}
+
+function tableIssue(key: string, message: string): ValidationIssue {
+  const { section, index } = sectionTarget(key, "table");
+  return { message, sectionId: section.id, sectionIndex: index, tableKey: key };
+}
+
+export function validationFindings(investigation: Investigation): ValidationIssue[] {
+  const findings: ValidationIssue[] = [];
   const fields = investigation.fields;
+  const zoonosisSkipped = !isZoonosisCase(investigation);
+  const isSkippedZoonosisField = (section: FormSection, key: string) =>
+    zoonosisSkipped && section.id === "K" && key !== "zoonosis_terkait";
   for (const section of formSections) {
+    const sectionIndex = formSections.indexOf(section);
     for (const definition of section.fields) {
-      if (definition.required) {
-        const value = fields[definition.key];
-        if (Array.isArray(value) ? value.length === 0 : value === "" || value === false || value === undefined) {
-          issues.push(`${definition.label} wajib diisi.`);
-        }
+      if (isSkippedZoonosisField(section, definition.key)) continue;
+      if (!isFieldVisible(definition, fields)) continue;
+      const value = fields[definition.key];
+      const blank = Array.isArray(value)
+        ? value.every((item) => String(item).trim() === "")
+        : typeof value === "string"
+          ? value.trim() === ""
+          : value === false || value === undefined;
+      if (definition.required && blank) {
+        findings.push({
+          message: `${definition.label} wajib diisi.`,
+          sectionId: section.id,
+          sectionIndex,
+          fieldKey: definition.key,
+        });
       }
-      if (definition.type === "number" && fields[definition.key] !== "" && fields[definition.key] !== undefined) {
-        const numericValue = Number(fields[definition.key]);
+      const numericBlank = typeof value === "string" && value.trim() === "";
+      if ((definition.type === "number" || definition.type === "decimal") && !numericBlank && value !== undefined) {
+        const numericValue = Number(value);
         if (!Number.isFinite(numericValue)) {
-          issues.push(`${definition.label} harus berupa angka.`);
+          findings.push({
+            message: `${definition.label} harus berupa angka.`,
+            sectionId: section.id,
+            sectionIndex,
+            fieldKey: definition.key,
+          });
         } else if (definition.min !== undefined && numericValue < definition.min) {
-          issues.push(`${definition.label} minimal ${definition.min}.`);
+          findings.push({
+            message: `${definition.label} minimal ${definition.min}.`,
+            sectionId: section.id,
+            sectionIndex,
+            fieldKey: definition.key,
+          });
         } else if (definition.max !== undefined && numericValue > definition.max) {
-          issues.push(`${definition.label} maksimal ${definition.max}.`);
+          findings.push({
+            message: `${definition.label} maksimal ${definition.max}.`,
+            sectionId: section.id,
+            sectionIndex,
+            fieldKey: definition.key,
+          });
         }
       }
     }
   }
   for (const key of ["kabupaten", "kecamatan", "desa", "pemilik_nama", "tgl_hewan_pertama_sakit", "pola_penyebaran"]) {
-    if (!fields[key]) {
+    const value = fields[key];
+    const missing = Array.isArray(value) ? textListValues(value).length === 0 : typeof value !== "string" || value.trim() === "";
+    if (missing) {
       const label = formSections.flatMap((section) => section.fields).find((definition) => definition.key === key)?.label ?? key;
-      issues.push(`${label} wajib diisi.`);
+      findings.push(fieldIssue(key, `${label} wajib diisi.`));
     }
   }
   const populations = investigation.tables.populasi ?? [];
   if (!populations.some((row) => Number(row.populasi_berisiko) > 0)) {
-    issues.push("Minimal satu spesies dengan populasi berisiko lebih dari 0 harus diisi.");
+    findings.push(tableIssue("populasi", "Minimal satu spesies dengan populasi berisiko lebih dari 0 harus diisi."));
   }
-  if (!(fields.tanda_klinis as string[] | undefined)?.length) issues.push("Pilih minimal satu tanda klinis.");
-  if (!(fields.dasar_penetapan as string[] | undefined)?.length) issues.push("Pilih minimal satu dasar penetapan.");
-  if (!(fields.tindakan as string[] | undefined)?.length) issues.push("Pilih minimal satu tindakan pengendalian.");
-  if (!(investigation.tables.pengesahan ?? []).some((row) => row.peran === "ketua_tim" && row.nama.trim())) {
-    issues.push("Tambahkan pengesahan ketua tim.");
+  if (!(fields.tanda_klinis as string[] | undefined)?.length) findings.push(fieldIssue("tanda_klinis", "Pilih minimal satu tanda klinis."));
+  if (!(fields.dasar_penetapan as string[] | undefined)?.length) findings.push(fieldIssue("dasar_penetapan", "Pilih minimal satu dasar penetapan."));
+  if (!(fields.tindakan as string[] | undefined)?.length) findings.push(fieldIssue("tindakan", "Pilih minimal satu tindakan pengendalian."));
+  if (!(investigation.tables.pengesahan ?? []).some((row) => row.peran === "ketua_tim" && String(row.nama ?? "").trim())) {
+    findings.push(tableIssue("pengesahan", "Tambahkan pengesahan ketua tim."));
   }
   for (const row of populations) {
     const population = Number(row.populasi_berisiko) || 0;
@@ -808,54 +1542,81 @@ export function validationIssues(investigation: Investigation): string[] {
       ["Jumlah dipotong paksa", row.jml_dipotong_paksa],
       ["Jumlah sehat saat ini", row.jml_sehat_saat_ini],
     ]) {
-      if (raw !== "" && Number(raw) < 0) issues.push(`${label} tidak boleh negatif.`);
+      if (raw !== "" && Number(raw) < 0) findings.push(tableIssue("populasi", `${label} tidak boleh negatif.`));
     }
-    if (population <= 0) issues.push("Populasi berisiko harus minimal 1.");
-    if (!row.spesies) issues.push("Pilih spesies untuk setiap baris populasi.");
-    if (row.spesies === "lain" && !row.spesies_lain?.trim()) issues.push("Nama spesies lain wajib diisi.");
-    if (sick > population) issues.push("Jumlah sakit tidak boleh melebihi populasi berisiko.");
-    if (dead > sick) issues.push("Jumlah mati tidak boleh melebihi jumlah sakit.");
+    if (population <= 0) findings.push(tableIssue("populasi", "Populasi berisiko harus minimal 1."));
+    if (!row.spesies) findings.push(tableIssue("populasi", "Pilih spesies untuk setiap baris populasi."));
+    if (row.spesies === "lain" && !row.spesies_lain?.trim()) findings.push(tableIssue("populasi", "Nama spesies lain wajib diisi."));
+    if (sick > population) findings.push(tableIssue("populasi", "Jumlah sakit tidak boleh melebihi populasi berisiko."));
+    if (dead > sick) findings.push(tableIssue("populasi", "Jumlah mati tidak boleh melebihi jumlah sakit."));
     const total = sick + dead + (Number(row.jml_dipotong_paksa) || 0) + (Number(row.jml_sehat_saat_ini) || 0);
-    if (total > population) issues.push("Total sakit, mati, dipotong, dan sehat tidak boleh melebihi populasi berisiko.");
+    if (total > population) findings.push(tableIssue("populasi", "Total sakit, mati, dipotong, dan sehat tidak boleh melebihi populasi berisiko."));
   }
-  const received = fields.tgl_laporan_diterima ? new Date(String(fields.tgl_laporan_diterima)).getTime() : NaN;
-  const investigationDate = fields.tgl_investigasi_mulai ? new Date(String(fields.tgl_investigasi_mulai)).getTime() : NaN;
+  const receivedRaw = fields.tgl_laporan_diterima ? String(fields.tgl_laporan_diterima) : "";
+  const investigationRaw = fields.tgl_investigasi_mulai ? String(fields.tgl_investigasi_mulai) : "";
+  const received = receivedRaw ? new Date(receivedRaw).getTime() : NaN;
+  const investigationDate = investigationRaw ? new Date(investigationRaw).getTime() : NaN;
   if (Number.isFinite(received) && Number.isFinite(investigationDate) && investigationDate < received) {
-    issues.push("Tanggal investigasi mulai tidak boleh sebelum tanggal laporan diterima.");
+    findings.push(fieldIssue("tgl_investigasi_mulai", "Tanggal investigasi mulai tidak boleh sebelum tanggal laporan diterima."));
   }
   const firstSick = fields.tgl_hewan_pertama_sakit ? new Date(String(fields.tgl_hewan_pertama_sakit)).getTime() : NaN;
   const firstDead = fields.tgl_hewan_pertama_mati ? new Date(String(fields.tgl_hewan_pertama_mati)).getTime() : NaN;
   if (Number.isFinite(firstSick) && Number.isFinite(firstDead) && firstDead < firstSick) {
-    issues.push("Tanggal hewan pertama mati tidak boleh sebelum tanggal pertama sakit.");
+    findings.push(fieldIssue("tgl_hewan_pertama_mati", "Tanggal hewan pertama mati tidak boleh sebelum tanggal pertama sakit."));
   }
   const lastCase = fields.tgl_kasus_terakhir ? new Date(String(fields.tgl_kasus_terakhir)).getTime() : NaN;
   if (Number.isFinite(firstSick) && Number.isFinite(lastCase) && lastCase < firstSick) {
-    issues.push("Tanggal kasus terakhir tidak boleh sebelum tanggal pertama sakit.");
+    findings.push(fieldIssue("tgl_kasus_terakhir", "Tanggal kasus terakhir tidak boleh sebelum tanggal pertama sakit."));
   }
   const today = new Date();
   today.setHours(23, 59, 59, 999);
   for (const section of formSections) {
+    const sectionIndex = formSections.indexOf(section);
     for (const definition of section.fields) {
+      if (isSkippedZoonosisField(section, definition.key)) continue;
+      if (!isFieldVisible(definition, fields)) continue;
       if (definition.type !== "date" && definition.type !== "datetime-local") continue;
+      // Tanggal pemberitahuan ke iSIKHNAS boleh di masa depan karena dapat berupa rencana pelaporan.
+      if (definition.key === "tgl_pemberitahuan") continue;
       const value = fields[definition.key];
       if (value && new Date(String(value)).getTime() > today.getTime()) {
-        issues.push(`${definition.label} tidak boleh berada di masa depan.`);
+        findings.push({
+          message: `${definition.label} tidak boleh berada di masa depan.`,
+          sectionId: section.id,
+          sectionIndex,
+          fieldKey: definition.key,
+        });
       }
     }
   }
   for (const section of formSections) {
+    const sectionIndex = formSections.indexOf(section);
     for (const table of section.tables ?? []) {
       for (const column of table.columns) {
         if (column.type !== "date") continue;
         if ((investigation.tables[table.key] ?? []).some((row) => row[column.key] && new Date(row[column.key]).getTime() > today.getTime())) {
-          issues.push(`Tanggal pada tabel ${table.title} tidak boleh berada di masa depan.`);
+          findings.push({
+            message: `Tanggal pada tabel ${table.title} tidak boleh berada di masa depan.`,
+            sectionId: section.id,
+            sectionIndex,
+            tableKey: table.key,
+          });
         }
       }
     }
   }
-  const sampleCodes = (investigation.tables.spesimen ?? []).map((row) => row.kode_sampel.trim()).filter(Boolean);
-  if (new Set(sampleCodes).size !== sampleCodes.length) issues.push("Kode sampel harus unik dalam satu investigasi.");
-  return [...new Set(issues)];
+  const sampleCodes = (investigation.tables.spesimen ?? []).map((row) => String(row.kode_sampel ?? "").trim()).filter(Boolean);
+  if (new Set(sampleCodes).size !== sampleCodes.length) findings.push(tableIssue("spesimen", "Kode sampel harus unik dalam satu investigasi."));
+  const seen = new Set<string>();
+  return findings.filter((finding) => {
+    if (seen.has(finding.message)) return false;
+    seen.add(finding.message);
+    return true;
+  });
+}
+
+export function validationIssues(investigation: Investigation): string[] {
+  return validationFindings(investigation).map((finding) => finding.message);
 }
 
 export function formatPercent(value: number) {
@@ -870,7 +1631,41 @@ export function severityForR0(r0: number | null) {
   return { label: "Sangat tinggi", tone: "red" };
 }
 
+export const zoonosisDetailKeys = [
+  "zoonosis_kontak_orang",
+  "zoonosis_orang_bergejala",
+  "zoonosis_produk_dijual",
+  "zoonosis_produk_detail",
+  "zoonosis_apd",
+  "zoonosis_lapor_dinkes",
+  "zoonosis_lapor_tgl",
+  "zoonosis_tindak_lanjut",
+] as const;
+
+function fieldHasValue(value: FieldValue | undefined): boolean {
+  if (Array.isArray(value)) return value.length > 0;
+  if (typeof value === "boolean") return value;
+  if (typeof value === "number") return true;
+  return typeof value === "string" && value.trim() !== "";
+}
+
+export function hasZoonosisDetails(investigation: Investigation): boolean {
+  return zoonosisDetailKeys.some((key) => fieldHasValue(investigation.fields[key]));
+}
+
+/**
+ * Menentukan apakah Bagian K (zoonosis) perlu diisi.
+ * Bila pilihan belum dibuat, data zoonosis lama tetap dianggap relevan
+ * agar draft yang sudah terisi tidak tampak kosong.
+ */
+export function isZoonosisCase(investigation: Investigation): boolean {
+  const flag = investigation.fields.zoonosis_terkait;
+  if (typeof flag === "boolean") return flag;
+  return hasZoonosisDetails(investigation);
+}
+
 export function isZoonosisAlert(investigation: Investigation) {
+  if (!isZoonosisCase(investigation)) return false;
   const disease = diseaseDescription(investigation).toUpperCase();
   const contactCount = Number(investigation.fields.zoonosis_kontak_orang) || 0;
   return contactCount > 0 && zoonoticDiseases.some((name) => disease.includes(name));
@@ -922,8 +1717,9 @@ export function generateRecommendations(investigation: Investigation): Automatic
   const nearbyAffected = (tables.peternakan_sekitar ?? []).some((row) => fieldText(row.ada_hewan_sakit).toLowerCase() === "ya");
   const vaccinationRecorded = (tables.vaksinasi ?? []).some((row) => Object.values(row).some((value) => fieldText(value)));
   const vaccinationIncomplete = riskFactors.includes("vaksinasi tidak lengkap");
-  const contactCount = Math.max(Number(fields.zoonosis_kontak_orang) || 0, 0);
-  const zoonoticDisease = zoonoticDiseases.some((name) => diseaseDescription(investigation).toUpperCase().includes(name));
+  const zoonosisCase = isZoonosisCase(investigation);
+  const contactCount = zoonosisCase ? Math.max(Number(fields.zoonosis_kontak_orang) || 0, 0) : 0;
+  const zoonoticDisease = zoonosisCase && zoonoticDiseases.some((name) => diseaseDescription(investigation).toUpperCase().includes(name));
   const shortTerm: string[] = [];
   const longTerm: string[] = [];
 
@@ -948,7 +1744,7 @@ export function generateRecommendations(investigation: Investigation): Automatic
     shortTerm.push("Perluas pemantauan ke peternakan sekitar yang melaporkan hewan sakit dan koordinasikan pemeriksaan dengan dinas veteriner.");
   }
   if (activeCase && hasCases && totals.r0 !== null && totals.r0 > 4) {
-    shortTerm.push(`Estimasi R₀ ${totals.r0.toFixed(2)} tinggi pada parameter yang dimasukkan; verifikasi data dan asumsi bersama petugas epidemiologi, jangan jadikan angka ini satu-satunya dasar tindakan.`);
+    shortTerm.push(`Estimasi R₀ ${totals.r0.toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} tinggi pada parameter yang dimasukkan; verifikasi data dan asumsi bersama petugas epidemiologi, jangan jadikan angka ini satu-satunya dasar tindakan.`);
   }
   if (zoonoticDisease && contactCount > 0) {
     shortTerm.push("Gunakan APD sesuai risiko, catat kontak manusia, dan koordinasikan pemantauan gejala dengan Dinas Kesehatan.");

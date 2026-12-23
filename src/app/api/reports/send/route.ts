@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createReportLink, deleteReportSend, getInvestigation, listReportSends, recordReportSend } from "@/db/repository";
-import { getEpidemiology, formatPercent } from "@/lib/investigations";
+import { formatAttachmentSize, getEpidemiology, formatPercent, isImageAttachment, parseAttachments } from "@/lib/investigations";
 import { getMailerStatus, MailError, sendMail, type MailAttachment } from "@/lib/mailer";
 import {
   renderReportEmailHtml,
@@ -129,19 +129,25 @@ export async function POST(request: Request) {
         : "—",
     };
 
+    const lampiran = parseAttachments(investigation.fields.lampiran_foto).map((file) => ({
+      name: file.name,
+      sizeLabel: formatAttachmentSize(file.size),
+      kind: isImageAttachment(file) ? ("image" as const) : ("pdf" as const),
+    }));
+
     const emailData: ReportEmailData = {
       subject,
       note,
       details,
-      reportUrl,
       includeSummary,
+      attachments: lampiran,
       totals: {
         population: totals.population,
         sick: totals.sick,
         dead: totals.dead,
         cfr: formatPercent(totals.cfr),
         morbidity: formatPercent(totals.morbidity),
-        r0: totals.r0 === null ? "—" : totals.r0.toFixed(2),
+        r0: totals.r0 === null ? "-" : totals.r0.toFixed(2),
       },
     };
 

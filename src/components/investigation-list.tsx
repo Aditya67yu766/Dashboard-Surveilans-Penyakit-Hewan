@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ArrowUpRight, ClipboardList, Eye, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { Investigation } from "@/lib/investigations";
+import { formatWibDate, formatWibDateTime } from "@/lib/datetime";
 import { FormDetailSheet } from "@/components/form-detail-sheet";
 
 const statusNames = { draft: "Draft", validated: "Tervalidasi", archived: "Diarsipkan" };
@@ -70,7 +71,7 @@ export function InvestigationList({
                   </span>
                   <span className="feed-count">{sick.toLocaleString("id-ID")} sakit</span>
                   <span className={`status-badge status-${investigation.status}`}>{statusNames[investigation.status]}</span>
-                  <span className="feed-date">{new Intl.DateTimeFormat("id-ID", { dateStyle: "medium" }).format(new Date(investigation.updatedAt))}</span>
+                  <span className="feed-date">{formatWibDate(investigation.updatedAt)}</span>
                   <ArrowUpRight className="feed-arrow" size={15} />
                 </Link>
               );
@@ -136,13 +137,13 @@ export function InvestigationList({
                   <tr key={investigation.id} className="row-anim" style={{ "--i": Math.min(index, 10) } as React.CSSProperties}>
                     <td>
                       <Link href={`/investigasi/${investigation.id}`} className="table-link">{investigation.nomorFormulir}<ArrowUpRight size={12} /></Link>
-                      <div className="table-secondary">Dibuat {new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(investigation.createdAt))}</div>
+                      <div className="table-secondary">Dibuat {formatWibDateTime(investigation.createdAt)}</div>
                     </td>
                     <td><span className="table-primary">{String(fields.diagnosis_kerja || fields.penyakit_dicurigai_awal || "Belum ditentukan")}</span><div className="table-secondary">{String(fields.status_kasus || "suspek")}</div></td>
                     <td>{location || "Lokasi belum diisi"}</td>
                     <td>{sick.toLocaleString("id-ID")} sakit</td>
                     <td><span className={`status-badge status-${investigation.status}`}>{statusNames[investigation.status]}</span></td>
-                    <td>{new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(investigation.updatedAt))}</td>
+                    <td>{formatWibDateTime(investigation.updatedAt)}</td>
                     <td>
                       <div className="row-actions">
                         <button className="icon-button" aria-label={`Lihat isian ${investigation.nomorFormulir}`} title="Lihat isian formulir" onClick={() => setPreview(investigation)}><Eye size={15} /></button>

@@ -1,11 +1,13 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { useParams } from "next/navigation";
 import { Activity, ArrowLeft, FileDown, ShieldAlert } from "lucide-react";
-import { generateRecommendations, getEpidemiology, type FieldValue, type FormRow } from "@/lib/investigations";
+import { fieldSelectionValues, formatAttachmentSize, generateRecommendations, getEpidemiology, getSirAnchorDate, isImageAttachment, isZoonosisCase, parseAttachments, textListValues, type FieldValue, type FormRow } from "@/lib/investigations";
 import { useHasHydrated, useInvestigationsStore } from "@/lib/use-investigations";
 import { RecommendationLists } from "@/components/recommendation-lists";
+import { SirTooltip } from "@/components/sir-tooltip";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 export default function InvestigationReportPage() {
@@ -31,8 +33,20 @@ export default function InvestigationReportPage() {
   const fields = investigation.fields;
   const stats = getEpidemiology(investigation);
   const recommendations = generateRecommendations(investigation);
+  const zoonosisCase = isZoonosisCase(investigation);
   const location = [fields.desa, fields.kecamatan, fields.kabupaten, fields.provinsi].filter(Boolean).join(", ");
-  const value = (key: string) => formatValue(fields[key]);
+  const sirAnchor = getSirAnchorDate(fields);
+  const value = (key: string) => formatValue(
+    key === "pemilik_nama"
+      ? textListValues(fields.pemilik_nama)
+      : key === "biosekuriti"
+        ? fieldSelectionValues(fields, "biosekuriti", "biosekuriti_lain", "Lainnya")
+        : key === "tipe_lokasi"
+          ? fieldSelectionValues(fields, "tipe_lokasi", "tipe_lokasi_lain")
+          : key === "kondisi_lingkungan"
+            ? fieldSelectionValues(fields, "kondisi_lingkungan", "kondisi_lingkungan_lain")
+            : fields[key],
+  );
 
   return (
     <div className="report-page">
@@ -74,7 +88,7 @@ export default function InvestigationReportPage() {
                   <CartesianGrid stroke="#e8ede8" strokeDasharray="3 3" vertical={false} />
                   <XAxis dataKey="day" tick={{ fill: "#6f7c74", fontSize: 9 }} axisLine={false} tickLine={false} />
                   <YAxis tick={{ fill: "#6f7c74", fontSize: 9 }} axisLine={false} tickLine={false} />
-                  <Tooltip contentStyle={{ border: "1px solid #e8ede8", borderRadius: 8, fontSize: 10 }} />
+                  <Tooltip content={<SirTooltip anchor={sirAnchor} />} cursor={{ stroke: "#c7d2fe", strokeWidth: 1, strokeDasharray: "3 4" }} isAnimationActive={false} wrapperStyle={{ zIndex: 30, pointerEvents: "none" }} />
                   <Line type="monotone" dataKey="susceptible" name="Rentan" stroke="#7193b6" strokeWidth={2} dot={false} />
                   <Line type="monotone" dataKey="infected" name="Terinfeksi" stroke="#d1784b" strokeWidth={2} dot={false} />
                   <Line type="monotone" dataKey="removed" name="Pulih / dikeluarkan" stroke="#3e8f5f" strokeWidth={2} dot={false} />
@@ -120,7 +134,7 @@ export default function InvestigationReportPage() {
           ["Penyakit serupa 12 bulan terakhir", value("penyakit_serupa_12bln")],
           ["Penyakit serupa sekitar lokasi", value("penyakit_serupa_sekitar")],
         ]} />
-        <RowsTable rows={investigation.tables.timeline} columns={[["tgl", "Tanggal"], ["kejadian", "Perkembangan kasus"]]} />
+        <RowsTable rows={investigation.tables.timeline} columns={[["tgl", "Tanggal"], ["id_hewan", "ID hewan"], ["status", "Status"], ["dijual_kemana", "Dijual ke mana"], ["kejadian", "Perkembangan kasus"]]} />
         <h3>7. Klinis & patologi</h3>
         <DetailGrid entries={[
           ["Tanda klinis", value("tanda_klinis")],
@@ -130,8 +144,8 @@ export default function InvestigationReportPage() {
           ["Temuan nekropsi", ["nekropsi_kulit", "nekropsi_mulut", "nekropsi_napas", "nekropsi_jantung", "nekropsi_hati", "nekropsi_limpa", "nekropsi_ginjal", "nekropsi_lambung_usus", "nekropsi_kelenjar_limfe", "nekropsi_otak", "nekropsi_reproduksi", "nekropsi_lainnya"].map((key) => `${key.replace("nekropsi_", "")}: ${value(key)}`).filter((line) => !line.endsWith("—")).join("; ") || "—"],
         ]} />
         <RowsTable rows={investigation.tables.pemeriksaan_fisik} columns={[
-          ["id_hewan", "ID hewan"], ["spesies_ras", "Spesies/ras"], ["umur", "Umur"], ["jenis_kelamin", "Kelamin"],
-          ["bcs", "BCS"], ["suhu_c", "Suhu °C"], ["denyut_nadi", "Nadi"], ["frek_napas", "Napas"], ["temuan_utama", "Temuan utama"],
+          ["id_hewan", "ID hewan"], ["spesies_ras", "Spesies/ras"], ["umur", "Umur"], ["satuan_umur", "Satuan umur"], ["jenis_kelamin", "Kelamin"],
+          ["bcs", "BCS"], ["suhu_c", "Suhu °C"], ["denyut_nadi", "Nadi"], ["frek_napas", "Napas"],
         ]} />
         <h3>8. Laboratorium & diagnosis</h3>
         <DetailGrid entries={[
@@ -140,11 +154,11 @@ export default function InvestigationReportPage() {
           ["Status kasus", value("status_kasus")],
           ["Hasil laboratorium", value("hasil_lab")],
           ["Uji cepat lapangan", value("uji_cepat_lapangan")],
-          ["Laboratorium tujuan", value("lab_tujuan")],
           ["Tanggal pengiriman", value("tgl_kirim_sampel")],
         ]} />
+        <RowsTable rows={investigation.tables.lab_tujuan} columns={[["lab_tujuan", "Laboratorium tujuan"]]} />
         <RowsTable rows={investigation.tables.spesimen} columns={[
-          ["kode_sampel", "Kode sampel"], ["asal_hewan", "Asal hewan"], ["jenis_spesimen", "Jenis spesimen"],
+          ["kode_sampel", "Kode sampel"], ["jenis_hewan", "Jenis hewan"], ["jenis_spesimen", "Jenis spesimen"],
           ["jumlah", "Jumlah"], ["media_pengawet", "Media/pengawet"], ["uji_diminta", "Uji diminta"], ["suhu_kirim", "Suhu kirim"],
         ]} />
         <h3>9. Faktor risiko & penelusuran</h3>
@@ -156,13 +170,17 @@ export default function InvestigationReportPage() {
         <RowsTable rows={investigation.tables.lalu_lintas} columns={[["tgl", "Tanggal"], ["arah", "Arah"], ["jenis_jumlah", "Jenis/jumlah"], ["asal_tujuan", "Asal/tujuan"], ["keterangan", "Keterangan"]]} />
         <RowsTable rows={investigation.tables.peternakan_sekitar} columns={[["pemilik_lokasi", "Peternakan/lokasi"], ["jarak_m", "Jarak (m)"], ["spesies", "Spesies"], ["populasi", "Populasi"], ["ada_hewan_sakit", "Ada sakit?"]]} />
         <h3>10. Zoonosis & kesehatan masyarakat</h3>
-        <DetailGrid entries={[
-          ["Jumlah orang kontak", value("zoonosis_kontak_orang")],
-          ["Orang bergejala", value("zoonosis_orang_bergejala")],
-          ["APD", value("zoonosis_apd")],
-          ["Dilaporkan ke Dinkes", value("zoonosis_lapor_dinkes")],
-          ["Tindak lanjut", value("zoonosis_tindak_lanjut")],
-        ]} />
+        {zoonosisCase ? (
+          <DetailGrid entries={[
+            ["Jumlah orang kontak", value("zoonosis_kontak_orang")],
+            ["Orang bergejala", value("zoonosis_orang_bergejala")],
+            ["APD", value("zoonosis_apd")],
+            ["Dilaporkan ke Dinkes", value("zoonosis_lapor_dinkes")],
+            ["Tindak lanjut", value("zoonosis_tindak_lanjut")],
+          ]} />
+        ) : (
+          <p className="field-hint">Bagian ini dilewati karena kasus tidak dikategorikan sebagai zoonosis.</p>
+        )}
         <h3>11. Tindakan & rekomendasi otomatis</h3>
         <DetailGrid entries={[
           ["Tindakan", value("tindakan")],
@@ -171,9 +189,14 @@ export default function InvestigationReportPage() {
         ]} />
         <RowsTable rows={investigation.tables.tindakan_detail} columns={[["nama", "Tindakan"], ["dilakukan", "Dilakukan"], ["tgl", "Tanggal"], ["keterangan", "Keterangan"]]} />
         <RecommendationLists recommendations={recommendations} />
-        <h3>12. Pengesahan</h3>
+        <h3>12. Lampiran & parameter</h3>
+        <DetailGrid entries={[
+          ["Keterangan lampiran", value("lampiran_catatan")],
+        ]} />
+        <AttachmentSection value={fields.lampiran_foto} />
+        <h3>13. Pengesahan</h3>
         <RowsTable rows={investigation.tables.pengesahan} columns={[["peran", "Peran"], ["nama", "Nama"], ["jabatan", "Jabatan"], ["instansi", "Instansi"], ["tgl", "Tanggal"]]} />
-        <p className="field-hint">Divalidasi pada {new Intl.DateTimeFormat("id-ID", { dateStyle: "long", timeStyle: "short" }).format(new Date(investigation.validatedAt ?? ""))}. Estimasi R₀ dan simulasi epidemiologi bersifat ilustratif, bukan pengganti konfirmasi diagnostik atau penilaian epidemiolog.</p>
+        <p className="field-hint">Divalidasi pada {formatDateTime(investigation.validatedAt) ?? "—"}. Estimasi R₀ dan simulasi epidemiologi bersifat ilustratif, bukan pengganti konfirmasi diagnostik atau penilaian epidemiolog.</p>
       </article>
     </div>
   );
@@ -184,6 +207,13 @@ function formatValue(value: FieldValue | undefined) {
   if (value === true) return "Ya";
   if (value === false || value === undefined || value === "") return "—";
   return String(value);
+}
+
+function formatDateTime(value?: string) {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return new Intl.DateTimeFormat("id-ID", { dateStyle: "long", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(date);
 }
 
 function ReportMetric({ label, value }: { label: string; value: string }) {
@@ -209,6 +239,38 @@ function RowsTable({ rows, columns }: { rows: FormRow[] | undefined; columns: [s
         <thead><tr>{columns.map(([, label]) => <th key={label}>{label}</th>)}</tr></thead>
         <tbody>{rows.filter((row) => Object.values(row).some(Boolean)).map((row, index) => <tr key={index}>{columns.map(([key]) => <td key={key}>{row[key] || "—"}</td>)}</tr>)}</tbody>
       </table>
+    </div>
+  );
+}
+
+function AttachmentSection({ value }: { value: FieldValue | undefined }) {
+  const files = parseAttachments(value);
+  if (files.length === 0) {
+    return <p className="field-hint" style={{ marginTop: 8 }}>Tidak ada lampiran foto / sketsa.</p>;
+  }
+  return (
+    <div className="attachment-grid" style={{ marginTop: 10 }}>
+      {files.map((file, index) => (
+        <div key={`${file.name}-${index}`} className="attachment-card">
+          {isImageAttachment(file) ? (
+            <a href={file.dataUrl} target="_blank" rel="noreferrer" download={file.name}>
+              <Image className="attachment-preview" src={file.dataUrl} alt={file.name} width={800} height={600} unoptimized />
+            </a>
+          ) : (
+            <a className="attachment-doc" href={file.dataUrl} target="_blank" rel="noreferrer" download={file.name}>
+              <span className="attachment-doc-badge">PDF</span>
+              <span style={{ fontSize: 12, color: "#64748b" }}>Dokumen lampiran</span>
+            </a>
+          )}
+          <div className="attachment-body">
+            <div style={{ minWidth: 0 }}>
+              <div className="attachment-name" title={file.name}>{file.name}</div>
+              <div className="attachment-meta">{formatAttachmentSize(file.size)} · {isImageAttachment(file) ? "Foto / sketsa" : "Dokumen PDF"}</div>
+            </div>
+            <a className="attachment-open" href={file.dataUrl} download={file.name} target="_blank" rel="noreferrer">Buka</a>
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

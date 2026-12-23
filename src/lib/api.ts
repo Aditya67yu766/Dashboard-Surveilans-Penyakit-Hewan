@@ -1,4 +1,4 @@
-import type { Investigation } from "@/lib/investigations";
+import { normalizeLegacyDates, type Investigation } from "@/lib/investigations";
 
 export const INVESTIGATIONS_CHANGE_EVENT = "bvet-investigations-change";
 
@@ -11,30 +11,33 @@ async function parseJson<T>(response: Response): Promise<T> {
 }
 
 export async function apiListInvestigations(): Promise<Investigation[]> {
-  return parseJson<Investigation[]>(await fetch("/api/investigations", { cache: "no-store" }));
+  const investigations = await parseJson<Investigation[]>(await fetch("/api/investigations", { cache: "no-store" }));
+  return investigations.map(normalizeLegacyDates);
 }
 
 export async function apiGetInvestigation(id: string): Promise<Investigation | null> {
   const response = await fetch(`/api/investigations/${encodeURIComponent(id)}`, { cache: "no-store" });
   if (response.status === 404) return null;
-  return parseJson<Investigation>(response);
+  return normalizeLegacyDates(await parseJson<Investigation>(response));
 }
 
 export async function apiUpsertInvestigation(investigation: Investigation): Promise<Investigation> {
-  return parseJson<Investigation>(
-    await fetch(`/api/investigations/${encodeURIComponent(investigation.id)}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        id: investigation.id,
-        nomorFormulir: investigation.nomorFormulir,
-        status: investigation.status,
-        fields: investigation.fields,
-        tables: investigation.tables,
-        validatedAt: investigation.validatedAt ?? null,
-        createdAt: investigation.createdAt,
+  return normalizeLegacyDates(
+    await parseJson<Investigation>(
+      await fetch(`/api/investigations/${encodeURIComponent(investigation.id)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: investigation.id,
+          nomorFormulir: investigation.nomorFormulir,
+          status: investigation.status,
+          fields: investigation.fields,
+          tables: investigation.tables,
+          validatedAt: investigation.validatedAt ?? null,
+          createdAt: investigation.createdAt,
+        }),
       }),
-    }),
+    ),
   );
 }
 
@@ -127,7 +130,7 @@ export async function apiSendReport(input: ReportSendInput): Promise<ReportSendR
 export async function apiGetPublicReport(token: string): Promise<Investigation | null> {
   const response = await fetch(`/api/reports/${encodeURIComponent(token)}`, { cache: "no-store" });
   if (response.status === 404) return null;
-  return parseJson<Investigation>(response);
+  return normalizeLegacyDates(await parseJson<Investigation>(response));
 }
 
 export function notifyInvestigationsChanged(): void {

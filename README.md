@@ -153,6 +153,16 @@ Di **Project → Settings → Environment Variables**, tambahkan variabel beriku
 
 `AUTH_TRUST_HOST` tidak perlu diisi di Vercel (sudah otomatis). `ADMIN_EMAIL`/`ADMIN_PASSWORD` tidak perlu diisi di Vercel karena seed admin dijalankan dari lokal.
 
+#### Import cepat dari `.env.vercel`
+
+File `.env.vercel` berisi variabel dari `.env.local` Anda (tanpa `ADMIN_*`) dan bisa langsung diimpor ke Vercel:
+
+1. Di Vercel buka **Project → Settings → Environment Variables**, pilih **Import .env**.
+2. Pilih file `.env.vercel` dari folder proyek, centang **Production** dan **Preview**, lalu impor.
+3. Setelah deploy pertama, isi `NEXT_PUBLIC_APP_URL` dengan domain Vercel Anda lalu **Redeploy** (opsional: jika kosong, tautan laporan memakai domain request yang tetap benar di Vercel).
+
+File ini berisi rahasia dan sudah diabaikan Git (`.gitignore`). Jangan di-commit atau dibagikan, dan perbarui isinya jika `.env.local` berubah.
+
 `NEXT_PUBLIC_APP_URL` ikut disematkan saat build. Jika baru diubah, lakukan **Redeploy** agar tautan laporan di email benar.
 
 ### 4. Deploy

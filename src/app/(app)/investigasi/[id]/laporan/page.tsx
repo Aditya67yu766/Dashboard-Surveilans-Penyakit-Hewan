@@ -1,22 +1,60 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import Image from "next/image";
 import { useParams } from "next/navigation";
 import { Activity, ArrowLeft, FileDown, ShieldAlert } from "lucide-react";
-import { fieldSelectionValues, formatAttachmentSize, generateRecommendations, getEpidemiology, getSirAnchorDate, isImageAttachment, isZoonosisCase, parseAttachments, textListValues, type FieldValue, type FormRow } from "@/lib/investigations";
-import { useHasHydrated, useInvestigationsStore } from "@/lib/use-investigations";
+import { useEffect, useRef, useState } from "react";
+import { fieldSelectionValues, formatAttachmentSize, generateRecommendations, getEpidemiology, getSirAnchorDate, isImageAttachment, isZoonosisCase, parseAttachments, textListValues, type FieldValue, type FormRow, type Investigation } from "@/lib/investigations";
+import { apiGetInvestigation } from "@/lib/api";
+import { useInvestigationsStore } from "@/lib/use-investigations";
 import { RecommendationLists } from "@/components/recommendation-lists";
-import { SirTooltip } from "@/components/sir-tooltip";
-import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+
+const SirLineChart = dynamic(
+  () => import("@/components/charts/sir-line-chart").then((mod) => mod.SirLineChart),
+  { ssr: false, loading: () => <div className="chart-empty"><span className="skeleton-line skeleton-chart" /></div> },
+);
 
 export default function InvestigationReportPage() {
   const params = useParams<{ id: string }>();
-  const hydrated = useHasHydrated();
   const { investigations, loading } = useInvestigationsStore();
-  const investigation = investigations.find((item) => item.id === params.id);
+  const summary = investigations.find((item) => item.id === params.id) ?? null;
+  const [full, setFull] = useState<Investigation | null>(null);
+  const [detailLoading, setDetailLoading] = useState(true);
+  const loadedKey = useRef<string | null>(null);
+  const summaryUpdatedAt = summary?.updatedAt ?? "";
 
-  if (!hydrated || loading) return <div className="report-page"><div className="chart-empty">Memuat laporan...</div></div>;
+  useEffect(() => {
+    const id = params.id;
+    if (!id) return;
+    const key = `${id}:${summaryUpdatedAt}`;
+    if (loadedKey.current === key) {
+      setDetailLoading(false);
+      return;
+    }
+    let active = true;
+    setDetailLoading(true);
+    apiGetInvestigation(id)
+      .then((data) => {
+        if (!active) return;
+        if (data) {
+          loadedKey.current = `${data.id}:${data.updatedAt}`;
+          setFull(data);
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) setDetailLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [params.id, summaryUpdatedAt]);
+
+  const investigation = full ?? summary;
+
+  if (loading || (!summary && !full && detailLoading)) return <div className="report-page"><div className="chart-empty">Memuat laporan...</div></div>;
   if (!investigation || investigation.status !== "validated") {
     return (
       <div className="report-page">
@@ -83,17 +121,18 @@ export default function InvestigationReportPage() {
             <h3>Proyeksi simulasi epidemiologi (SIR · 30 hari)</h3>
             <p className="panel-subtitle">Proyeksi ilustratif berbasis parameter investigasi</p>
             <div className="chart-wrap">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={stats.sir} margin={{ top: 8, right: 12, bottom: 0, left: -20 }}>
-                  <CartesianGrid stroke="#e8ede8" strokeDasharray="3 3" vertical={false} />
-                  <XAxis dataKey="day" tick={{ fill: "#6f7c74", fontSize: 9 }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fill: "#6f7c74", fontSize: 9 }} axisLine={false} tickLine={false} />
-                  <Tooltip content={<SirTooltip anchor={sirAnchor} />} cursor={{ stroke: "#c7d2fe", strokeWidth: 1, strokeDasharray: "3 4" }} isAnimationActive={false} wrapperStyle={{ zIndex: 30, pointerEvents: "none" }} />
-                  <Line type="monotone" dataKey="susceptible" name="Rentan" stroke="#7193b6" strokeWidth={2} dot={false} />
-                  <Line type="monotone" dataKey="infected" name="Terinfeksi" stroke="#d1784b" strokeWidth={2} dot={false} />
-                  <Line type="monotone" dataKey="removed" name="Pulih / dikeluarkan" stroke="#3e8f5f" strokeWidth={2} dot={false} />
-                </LineChart>
-              </ResponsiveContainer>
+              <SirLineChart
+                data={stats.sir}
+                anchor={sirAnchor}
+                margin={{ top: 8, right: 12, bottom: 0, left: -20 }}
+                tickColor="#6f7c74"
+                tickSize={9}
+                gridColor="#e8ede8"
+                colors={{ susceptible: "#7193b6", infected: "#d1784b", removed: "#3e8f5f" }}
+                strokeWidths={{ susceptible: 2, infected: 2, removed: 2 }}
+                removedLabel="Pulih / dikeluarkan"
+                showGrid
+              />
             </div>
           </div>
         )}
@@ -193,7 +232,7 @@ export default function InvestigationReportPage() {
         <DetailGrid entries={[
           ["Keterangan lampiran", value("lampiran_catatan")],
         ]} />
-        <AttachmentSection value={fields.lampiran_foto} />
+        <AttachmentSection value={fields.lampiran_foto} loading={!full && detailLoading} />
         <h3>13. Pengesahan</h3>
         <RowsTable rows={investigation.tables.pengesahan} columns={[["peran", "Peran"], ["nama", "Nama"], ["jabatan", "Jabatan"], ["instansi", "Instansi"], ["tgl", "Tanggal"]]} />
         <p className="field-hint">Divalidasi pada {formatDateTime(investigation.validatedAt) ?? "—"}. Estimasi R₀ dan simulasi epidemiologi bersifat ilustratif, bukan pengganti konfirmasi diagnostik atau penilaian epidemiolog.</p>
@@ -243,7 +282,10 @@ function RowsTable({ rows, columns }: { rows: FormRow[] | undefined; columns: [s
   );
 }
 
-function AttachmentSection({ value }: { value: FieldValue | undefined }) {
+function AttachmentSection({ value, loading }: { value: FieldValue | undefined; loading: boolean }) {
+  if (loading) {
+    return <p className="field-hint" style={{ marginTop: 8 }}>Memuat lampiran...</p>;
+  }
   const files = parseAttachments(value);
   if (files.length === 0) {
     return <p className="field-hint" style={{ marginTop: 8 }}>Tidak ada lampiran foto / sketsa.</p>;

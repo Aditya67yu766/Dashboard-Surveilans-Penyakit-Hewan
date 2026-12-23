@@ -1,27 +1,26 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { ArrowRight, ArrowUpRight, Plus, ShieldAlert } from "lucide-react";
 import { useMemo } from "react";
 import { AnimatedNumber } from "@/components/animated-number";
-import {
-  CartesianGrid,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
 import { InvestigationList } from "@/components/investigation-list";
 import {
   getEpidemiology,
   getNewCaseTrend,
   isZoonosisAlert,
   severityForR0,
-  type NewCaseTrendPoint,
 } from "@/lib/investigations";
 import { useInvestigationsStore } from "@/lib/use-investigations";
+
+const TrendLineChart = dynamic(
+  () => import("@/components/charts/trend-line-chart").then((mod) => mod.TrendLineChart),
+  {
+    ssr: false,
+    loading: () => <div className="chart-empty"><span className="skeleton-line skeleton-chart" /></div>,
+  },
+);
 
 export default function DashboardPage() {
   const { investigations, loading } = useInvestigationsStore();
@@ -128,23 +127,7 @@ export default function DashboardPage() {
             ) : trend.length === 0 ? (
               <div className="chart-empty">Belum ada tanggal sakit. Isi tanggal sakit di line listing atau tanggal hewan pertama sakit.</div>
             ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={trend} margin={{ top: 8, right: 14, bottom: 0, left: -22 }}>
-                  <CartesianGrid stroke="#edf0f6" strokeDasharray="4 4" vertical={false} />
-                  <XAxis dataKey="label" minTickGap={10} tick={{ fill: "#64748b", fontSize: 11 }} axisLine={false} tickLine={false} tickMargin={8} />
-                  <YAxis allowDecimals={false} tick={{ fill: "#64748b", fontSize: 11 }} axisLine={false} tickLine={false} width={38} />
-                  <Tooltip
-                    contentStyle={{ border: "1px solid #e1e7f0", borderRadius: 12, fontSize: 11.5, boxShadow: "0 12px 28px #0f172a16" }}
-                    cursor={{ stroke: "#c7d2fe" }}
-                    formatter={(value) => [`${value} kasus`, "Kasus baru"]}
-                    labelFormatter={(label, payload) => {
-                      const point = payload?.[0]?.payload as NewCaseTrendPoint | undefined;
-                      return `Tanggal sakit: ${point?.full ?? String(label)}`;
-                    }}
-                  />
-                  <Line type="monotone" dataKey="kasus" name="Kasus baru" stroke="#4f46e5" strokeWidth={2.4} dot={{ r: 3, fill: "#4f46e5", strokeWidth: 0 }} activeDot={{ r: 5, strokeWidth: 2, stroke: "#fff" }} animationDuration={1100} animationEasing="ease-out" />
-                </LineChart>
-              </ResponsiveContainer>
+              <TrendLineChart data={trend} />
             )}
           </div>
           <p className="chart-note">

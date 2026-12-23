@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { unstable_cache, revalidateTag } from "next/cache";
 import { desc, eq, sql } from "drizzle-orm";
 import { db } from "./index";
 import { caseCalculations, investigations, investigationTables, reportLinks, reportSends } from "./schema";
@@ -60,7 +61,34 @@ function shareFrom(links: ReportLinkRow[]): ShareInfo {
   };
 }
 
-function rowToInvestigation(row: InvestigationRow, tables: Record<string, FormRow[]>, share: ShareInfo): Investigation {
+const INVESTIGATIONS_CACHE_TAG = "investigations";
+const INVESTIGATIONS_CACHE_SECONDS = 60;
+
+function invalidateInvestigationsCache(): void {
+  try {
+    // expire: 0 memaksa request berikutnya membaca data terbaru setelah simpan/hapus.
+    revalidateTag(INVESTIGATIONS_CACHE_TAG, { expire: 0 });
+  } catch (error) {
+    console.error("Gagal merevalidasi cache investigasi:", error);
+  }
+}
+
+function stripLargeAttachments(fields: Record<string, FieldValue>): Record<string, FieldValue> {
+  if (!("lampiran_foto" in fields)) return fields;
+  // Lampiran disimpan sebagai data URL base64 di dalam JSON fields. Daftar,
+  // dashboard, dan notifikasi tidak membutuhkannya; detail tetap memuat penuh.
+  const rest = { ...fields };
+  delete rest.lampiran_foto;
+  return rest;
+}
+
+function rowToInvestigation(
+  row: InvestigationRow,
+  tables: Record<string, FormRow[]>,
+  share: ShareInfo,
+  options: { lean?: boolean } = {},
+): Investigation {
+  const fields = (row.fields ?? {}) as Record<string, FieldValue>;
   return {
     id: row.id,
     nomorFormulir: row.formNumber,
@@ -68,7 +96,7 @@ function rowToInvestigation(row: InvestigationRow, tables: Record<string, FormRo
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     validatedAt: toIso(row.validatedAt),
-    fields: (row.fields ?? {}) as Record<string, FieldValue>,
+    fields: options.lean ? stripLargeAttachments(fields) : fields,
     tables,
     ...share,
   };
@@ -84,7 +112,7 @@ function groupTables(rows: TableRow[]): Map<string, Record<string, FormRow[]>> {
   return byInvestigation;
 }
 
-export async function listInvestigations(): Promise<Investigation[]> {
+async function fetchInvestigationsList(): Promise<Investigation[]> {
   const [investigationRows, tableRows, linkRows] = await Promise.all([
     db.select().from(investigations).orderBy(sql`${investigations.updatedAt} desc`),
     db.select().from(investigationTables),
@@ -98,11 +126,31 @@ export async function listInvestigations(): Promise<Investigation[]> {
     linksByInvestigation.set(link.investigationId, existing);
   }
   return investigationRows.map((row) =>
-    rowToInvestigation(row, tablesByInvestigation.get(row.id) ?? {}, shareFrom(linksByInvestigation.get(row.id) ?? [])),
+    rowToInvestigation(
+      row,
+      tablesByInvestigation.get(row.id) ?? {},
+      shareFrom(linksByInvestigation.get(row.id) ?? []),
+      { lean: true },
+    ),
   );
 }
 
-export async function getInvestigation(id: string): Promise<Investigation | null> {
+const getCachedInvestigationsList = unstable_cache(
+  fetchInvestigationsList,
+  ["investigations-list-v1"],
+  { tags: [INVESTIGATIONS_CACHE_TAG], revalidate: INVESTIGATIONS_CACHE_SECONDS },
+);
+
+/**
+ * Daftar investigasi untuk dashboard, arsip, analitik, dan notifikasi.
+ * Hasil di-cache lintas request (dan diinvalidasi saat ada perubahan data)
+ * serta tidak menyertakan lampiran base64 yang besar.
+ */
+export function listInvestigations(): Promise<Investigation[]> {
+  return getCachedInvestigationsList();
+}
+
+async function fetchInvestigation(id: string): Promise<Investigation | null> {
   if (!isUuid(id)) return null;
   const [row] = await db.select().from(investigations).where(eq(investigations.id, id)).limit(1);
   if (!row) return null;
@@ -113,6 +161,17 @@ export async function getInvestigation(id: string): Promise<Investigation | null
   const tables: Record<string, FormRow[]> = {};
   for (const tableRow of tableRows) tables[tableRow.tableKey] = (tableRow.rows as FormRow[]) ?? [];
   return rowToInvestigation(row, tables, shareFrom(links));
+}
+
+const getCachedInvestigation = unstable_cache(
+  fetchInvestigation,
+  ["investigation-detail-v1"],
+  { tags: [INVESTIGATIONS_CACHE_TAG], revalidate: INVESTIGATIONS_CACHE_SECONDS },
+);
+
+export async function getInvestigation(id: string): Promise<Investigation | null> {
+  if (!isUuid(id)) return null;
+  return getCachedInvestigation(id);
 }
 
 export type UpsertInvestigationInput = {
@@ -231,21 +290,23 @@ export async function upsertInvestigation(input: UpsertInvestigationInput, idOve
     await db.delete(investigationTables).where(eq(investigationTables.investigationId, id));
   }
 
-  const saved = await getInvestigation(id);
+  const saved = await fetchInvestigation(id);
   if (!saved) throw new RepositoryError("Gagal memuat ulang investigasi.", 500);
   await recomputeCaseCalculations(saved);
+  invalidateInvestigationsCache();
   return saved;
 }
 
 export async function deleteInvestigation(id: string): Promise<boolean> {
   if (!isUuid(id)) return false;
   const result = await db.delete(investigations).where(eq(investigations.id, id)).returning({ id: investigations.id });
+  if (result.length > 0) invalidateInvestigationsCache();
   return result.length > 0;
 }
 
 export async function createReportLink(investigationId: string): Promise<Investigation> {
   if (!isUuid(investigationId)) throw new RepositoryError("Investigasi tidak ditemukan.", 404);
-  const investigation = await getInvestigation(investigationId);
+  const investigation = await fetchInvestigation(investigationId);
   if (!investigation) throw new RepositoryError("Investigasi tidak ditemukan.", 404);
   if (investigation.status !== "validated") {
     throw new RepositoryError("Link laporan hanya dapat dibuat setelah laporan tervalidasi.", 409);
@@ -256,17 +317,19 @@ export async function createReportLink(investigationId: string): Promise<Investi
     token,
     expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
   });
-  const updated = await getInvestigation(investigationId);
+  invalidateInvestigationsCache();
+  const updated = await fetchInvestigation(investigationId);
   if (!updated) throw new RepositoryError("Investigasi tidak ditemukan.", 404);
   return updated;
 }
 
 export async function revokeReportLinks(investigationId: string): Promise<Investigation> {
   if (!isUuid(investigationId)) throw new RepositoryError("Investigasi tidak ditemukan.", 404);
-  const investigation = await getInvestigation(investigationId);
+  const investigation = await fetchInvestigation(investigationId);
   if (!investigation) throw new RepositoryError("Investigasi tidak ditemukan.", 404);
   await db.update(reportLinks).set({ isRevoked: true }).where(eq(reportLinks.investigationId, investigationId));
-  const updated = await getInvestigation(investigationId);
+  invalidateInvestigationsCache();
+  const updated = await fetchInvestigation(investigationId);
   if (!updated) throw new RepositoryError("Investigasi tidak ditemukan.", 404);
   return updated;
 }

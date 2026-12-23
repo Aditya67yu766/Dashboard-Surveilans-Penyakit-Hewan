@@ -117,7 +117,7 @@ Setelah migrasi berhasil, atur `ADMIN_EMAIL`, `ADMIN_PASSWORD`, dan opsional `AD
 
 ## Deploy ke Vercel
 
-Aplikasi sudah siap untuk Vercel: Next.js, driver `postgres.js` yang kompatibel serverless, dan tidak ada penulisan ke filesystem. Tidak perlu `vercel.json` karena Vercel mendeteksi Next.js otomatis.
+Aplikasi sudah siap untuk Vercel: Next.js, driver `postgres.js` yang kompatibel serverless, dan tidak ada penulisan ke filesystem. `vercel.json` mengatur region fungsi ke `dub1` (AWS `eu-west-1`) agar dekat dengan database Supabase; sesuaikan nilai `regions` jika database Anda berada di region lain.
 
 ### 1. Siapkan database Supabase
 

@@ -1,18 +1,10 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowUpRight, CheckCircle2, Clock3, Copy, Eye, FileDown, Link2, LockKeyhole, Pencil, ShieldAlert, Trash2 } from "lucide-react";
-import { useMemo, useState } from "react";
-import {
-  CartesianGrid,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   formatPercent,
   generateRecommendations,
@@ -22,11 +14,15 @@ import {
   textListValues,
   type Investigation,
 } from "@/lib/investigations";
-import { apiCreateReportLink, apiDeleteInvestigation, apiRevokeReportLink, apiUpsertInvestigation, notifyInvestigationsChanged } from "@/lib/api";
+import { apiCreateReportLink, apiDeleteInvestigation, apiGetInvestigation, apiRevokeReportLink, apiUpsertInvestigation, notifyInvestigationsChanged } from "@/lib/api";
 import { useInvestigationsStore } from "@/lib/use-investigations";
 import { RecommendationLists } from "@/components/recommendation-lists";
 import { FormDetailSheet } from "@/components/form-detail-sheet";
-import { SirTooltip } from "@/components/sir-tooltip";
+
+const SirLineChart = dynamic(
+  () => import("@/components/charts/sir-line-chart").then((mod) => mod.SirLineChart),
+  { ssr: false, loading: () => <div className="chart-empty"><span className="skeleton-line skeleton-chart" /></div> },
+);
 
 export default function InvestigationDetailPage() {
   const params = useParams<{ id: string }>();
@@ -36,11 +32,43 @@ export default function InvestigationDetailPage() {
   const [error, setError] = useState("");
   const [formOpen, setFormOpen] = useState(false);
   const { investigations, loading, refresh } = useInvestigationsStore();
-  const investigation = investigations.find((item) => item.id === params.id) ?? null;
+  const summary = investigations.find((item) => item.id === params.id) ?? null;
+  const [full, setFull] = useState<Investigation | null>(null);
+  const [detailLoading, setDetailLoading] = useState(true);
+  const loadedKey = useRef<string | null>(null);
+  const summaryUpdatedAt = summary?.updatedAt ?? "";
 
+  useEffect(() => {
+    const id = params.id;
+    if (!id) return;
+    const key = `${id}:${summaryUpdatedAt}`;
+    if (loadedKey.current === key) {
+      setDetailLoading(false);
+      return;
+    }
+    let active = true;
+    setDetailLoading(true);
+    apiGetInvestigation(id)
+      .then((data) => {
+        if (!active) return;
+        if (data) {
+          loadedKey.current = `${data.id}:${data.updatedAt}`;
+          setFull(data);
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) setDetailLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [params.id, summaryUpdatedAt]);
+
+  const investigation = full ?? summary;
   const epidemiology = useMemo(() => investigation ? getEpidemiology(investigation) : null, [investigation]);
   if (!investigation) {
-    if (loading) {
+    if (loading || detailLoading) {
       return <div className="empty-state panel"><p>Memuat investigasi...</p></div>;
     }
     return (
@@ -78,6 +106,8 @@ export default function InvestigationDetailPage() {
     setError("");
     try {
       const updated = await apiCreateReportLink(investigation.id);
+      loadedKey.current = `${updated.id}:${updated.updatedAt}`;
+      setFull(updated);
       notifyInvestigationsChanged();
       const token = updated.shareToken;
       if (!token) throw new Error("Token tidak dikembalikan server.");
@@ -93,7 +123,9 @@ export default function InvestigationDetailPage() {
   async function revokeToken() {
     if (!investigation?.shareToken) return;
     try {
-      await apiRevokeReportLink(investigation.id);
+      const updated = await apiRevokeReportLink(investigation.id);
+      loadedKey.current = `${updated.id}:${updated.updatedAt}`;
+      setFull(updated);
       notifyInvestigationsChanged();
       refresh();
       setNotice("Akses link laporan telah dicabut.");
@@ -157,17 +189,18 @@ export default function InvestigationDetailPage() {
           <div className="panel-header"><div><h2 className="panel-title">Simulasi SIR · 30 hari</h2><p className="panel-subtitle">Proyeksi ilustratif berdasarkan parameter yang dimasukkan</p></div><span className={`r0-badge tone-${r0Status.tone}`}>R₀ {totals.r0 === null ? "—" : totals.r0.toFixed(2)}</span></div>
           <div className="chart-wrap">
             {totals.population === 0 ? <div className="chart-empty">Isi jumlah populasi dan kasus untuk melihat simulasi.</div> : (
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={totals.sir} margin={{ top: 8, right: 12, bottom: 0, left: -20 }}>
-                  <CartesianGrid stroke="#e8ede8" strokeDasharray="3 3" vertical={false} />
-                  <XAxis dataKey="day" tick={{ fill: "#6f7c74", fontSize: 9 }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fill: "#6f7c74", fontSize: 9 }} axisLine={false} tickLine={false} />
-                  <Tooltip content={<SirTooltip anchor={sirAnchor} />} cursor={{ stroke: "#c7d2fe", strokeWidth: 1, strokeDasharray: "3 4" }} isAnimationActive={false} wrapperStyle={{ zIndex: 30, pointerEvents: "none" }} />
-                  <Line type="monotone" dataKey="susceptible" name="Rentan" stroke="#7193b6" strokeWidth={2} dot={false} />
-                  <Line type="monotone" dataKey="infected" name="Terinfeksi" stroke="#d1784b" strokeWidth={2} dot={false} />
-                  <Line type="monotone" dataKey="removed" name="Pulih / dikeluarkan" stroke="#3e8f5f" strokeWidth={2} dot={false} />
-                </LineChart>
-              </ResponsiveContainer>
+              <SirLineChart
+                data={totals.sir}
+                anchor={sirAnchor}
+                margin={{ top: 8, right: 12, bottom: 0, left: -20 }}
+                tickColor="#6f7c74"
+                tickSize={9}
+                gridColor="#e8ede8"
+                colors={{ susceptible: "#7193b6", infected: "#d1784b", removed: "#3e8f5f" }}
+                strokeWidths={{ susceptible: 2, infected: 2, removed: 2 }}
+                removedLabel="Pulih / dikeluarkan"
+                showGrid
+              />
             )}
           </div>
           <div className="chart-legend"><span><i className="legend-dot" style={{ background: "#7193b6" }} />Rentan</span><span><i className="legend-dot" style={{ background: "#d1784b" }} />Terinfeksi</span><span><i className="legend-dot" style={{ background: "#3e8f5f" }} />Pulih / dikeluarkan</span></div>

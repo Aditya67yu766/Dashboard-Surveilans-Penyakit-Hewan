@@ -16,10 +16,18 @@ import {
   Table2,
   Users,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatedNumber } from "@/components/animated-number";
-import { SirTooltip } from "@/components/sir-tooltip";
-import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+
+const SirLineChart = dynamic(
+  () => import("@/components/charts/sir-line-chart").then((mod) => mod.SirLineChart),
+  { ssr: false, loading: () => <div className="chart-empty" style={{ height: 220 }}><span className="skeleton-line skeleton-chart" /></div> },
+);
+const CaseBarChart = dynamic(
+  () => import("@/components/charts/case-bar-chart").then((mod) => mod.CaseBarChart),
+  { ssr: false, loading: () => <div className="chart-empty"><span className="skeleton-line skeleton-chart" /></div> },
+);
 import {
   calculateVaccinationCoverage,
   fieldSelectionValues,
@@ -490,22 +498,7 @@ export function InvestigationInsights({ investigation }: { investigation: Invest
                     <span className="p3-label">Kurva kasus</span>
                     {detail.curve.length ? (
                       <div className="p3-chart">
-                        <ResponsiveContainer width="100%" height="100%">
-                          <BarChart data={detail.curve} margin={{ top: 2, right: 0, bottom: 0, left: 0 }} barCategoryGap={3}>
-                            <XAxis dataKey="label" hide />
-                            <YAxis hide />
-                            <Tooltip
-                              cursor={{ fill: "#0f172a08" }}
-                              contentStyle={{
-                                border: "1px solid #e1e7f0",
-                                borderRadius: 10,
-                                fontSize: 10.5,
-                                boxShadow: "0 10px 24px #0f172a14",
-                              }}
-                            />
-                            <Bar dataKey="cases" name="Kasus" fill="#f59e0b" radius={[3, 3, 0, 0]} maxBarSize={22} />
-                          </BarChart>
-                        </ResponsiveContainer>
+                        <CaseBarChart data={detail.curve} variant="mini" />
                       </div>
                     ) : (
                       <p className="p3-empty">Belum ada tanggal kasus</p>
@@ -570,46 +563,14 @@ export function InvestigationInsights({ investigation }: { investigation: Invest
               <div className="insight-sir-grid">
                 {detail.hasPopulation ? (
                   <div className="insight-chart">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <LineChart data={detail.stats.sir} margin={{ top: 12, right: 18, bottom: 4, left: -18 }}>
-                        <XAxis
-                          dataKey="day"
-                          tick={{ fill: "#94a3b8", fontSize: 10.5 }}
-                          axisLine={false}
-                          tickLine={false}
-                          tickMargin={8}
-                          tickFormatter={(day) => `H${day}`}
-                          stroke="transparent"
-                        />
-                        <YAxis
-                          allowDecimals={false}
-                          tick={{ fill: "#94a3b8", fontSize: 10.5 }}
-                          axisLine={false}
-                          tickLine={false}
-                          width={38}
-                          stroke="transparent"
-                        />
-                        <Tooltip
-                          content={<SirTooltip anchor={sirAnchor} />}
-                          cursor={{ stroke: "#c7d2fe", strokeWidth: 1, strokeDasharray: "3 4" }}
-                          isAnimationActive={false}
-                          wrapperStyle={{ zIndex: 30, pointerEvents: "none", outline: "none" }}
-                        />
-                        <Legend iconType="circle" iconSize={7} wrapperStyle={{ fontSize: 10.5, paddingTop: 4, color: "#64748b" }} />
-                        {detail.peak.day > 0 && (
-                          <ReferenceLine
-                            x={detail.peak.day}
-                            stroke="#f59e0b"
-                            strokeDasharray="4 4"
-                            strokeWidth={1.2}
-                            label={{ value: peakAtBoundary ? "Tertinggi" : "Puncak", position: "insideTopRight", fill: "#b45309", fontSize: 10 }}
-                          />
-                        )}
-                        <Line type="monotone" dataKey="susceptible" name="Rentan" stroke="#a5b4fc" strokeWidth={2.2} dot={false} isAnimationActive={false} strokeLinecap="round" />
-                        <Line type="monotone" dataKey="infected" name="Terinfeksi" stroke="#f59e0b" strokeWidth={2.6} dot={false} isAnimationActive={false} strokeLinecap="round" />
-                        <Line type="monotone" dataKey="removed" name="Pulih / keluar" stroke="#14b8a6" strokeWidth={2.2} dot={false} isAnimationActive={false} strokeLinecap="round" />
-                      </LineChart>
-                    </ResponsiveContainer>
+                    <SirLineChart
+                      data={detail.stats.sir}
+                      anchor={sirAnchor}
+                      peakDay={detail.peak.day}
+                      peakAtBoundary={peakAtBoundary}
+                      showLegend
+                      removedLabel="Pulih / keluar"
+                    />
                   </div>
                 ) : (
                   <div className="insight-empty insight-sir-empty">
@@ -819,15 +780,7 @@ export function InvestigationInsights({ investigation }: { investigation: Invest
                       </div>
                     ) : (
                       <div className="listing-chart">
-                        <ResponsiveContainer width="100%" height="100%">
-                          <BarChart data={listingChart} margin={{ top: 8, right: 12, bottom: 0, left: -18 }}>
-                            <CartesianGrid stroke="#eef1f8" strokeDasharray="3 4" vertical={false} />
-                            <XAxis dataKey="label" axisLine={false} tickLine={false} tick={{ fill: "#8792a5", fontSize: 10 }} />
-                            <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fill: "#8792a5", fontSize: 10 }} />
-                            <Tooltip cursor={{ fill: "#f8faff" }} />
-                            <Bar dataKey="cases" name="Hewan" fill="#4f46e5" radius={[6, 6, 0, 0]} maxBarSize={42} />
-                          </BarChart>
-                        </ResponsiveContainer>
+                        <CaseBarChart data={listingChart} />
                       </div>
                     )}
                   </section>

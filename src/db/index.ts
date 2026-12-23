@@ -13,10 +13,16 @@ function createDb() {
     ssl: isLocal ? false : "require",
     // Supabase (Supavisor, port 6543) tidak mendukung prepared statement.
     prepare: false,
-    // Satu koneksi per instance serverless agar kuota koneksi database tidak habis.
-    max: 1,
-    idle_timeout: 20,
+    // Beberapa koneksi per instance agar query paralel tidak mengantre satu per satu,
+    // tetapi tetap kecil supaya kuota koneksi pooler tidak cepat habis.
+    max: 3,
+    // Jangan langsung memutus koneksi saat instance sedang idle; menghindari
+    // handshake TLS ulang di setiap perpindahan halaman.
+    idle_timeout: 60,
     connect_timeout: 10,
+    // Tipe yang dipakai aplikasi adalah tipe bawaan PostgreSQL, jadi tidak perlu
+    // query tambahan ke pg_type setiap koneksi baru.
+    fetch_types: false,
   });
   return drizzle(client, { schema });
 }

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ArrowUpRight, ClipboardList, Eye, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { Investigation } from "@/lib/investigations";
+import { apiGetInvestigation } from "@/lib/api";
 import { formatWibDate, formatWibDateTime } from "@/lib/datetime";
 import { FormDetailSheet } from "@/components/form-detail-sheet";
 
@@ -19,6 +20,16 @@ export function InvestigationList({
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("semua");
   const [preview, setPreview] = useState<Investigation | null>(null);
+  function openPreview(investigation: Investigation) {
+    setPreview(investigation);
+    // Daftar tidak memuat lampiran base64; ambil detail penuh saat pratinjau dibuka.
+    apiGetInvestigation(investigation.id)
+      .then((data) => {
+        if (!data) return;
+        setPreview((current) => (current && current.id === data.id ? data : current));
+      })
+      .catch(() => undefined);
+  }
   const filtered = useMemo(() => {
     const normalized = query.trim().toLowerCase();
     return investigations
@@ -146,7 +157,7 @@ export function InvestigationList({
                     <td>{formatWibDateTime(investigation.updatedAt)}</td>
                     <td>
                       <div className="row-actions">
-                        <button className="icon-button" aria-label={`Lihat isian ${investigation.nomorFormulir}`} title="Lihat isian formulir" onClick={() => setPreview(investigation)}><Eye size={15} /></button>
+                        <button className="icon-button" aria-label={`Lihat isian ${investigation.nomorFormulir}`} title="Lihat isian formulir" onClick={() => openPreview(investigation)}><Eye size={15} /></button>
                         <Link aria-label={`Buka ${investigation.nomorFormulir}`} className="icon-button" href={`/investigasi/${investigation.id}`}><ArrowUpRight size={16} /></Link>
                       </div>
                     </td>

@@ -110,6 +110,67 @@ Untuk tautan laporan yang dapat dibuka penerima di perangkat lain, atur `NEXT_PU
 
 Setelah migrasi berhasil, atur `ADMIN_EMAIL`, `ADMIN_PASSWORD`, dan opsional `ADMIN_NAME` di `.env.local`, lalu jalankan `npm run db:seed-admin` satu kali. Hapus `ADMIN_PASSWORD` dari `.env.local` setelah akun berhasil dibuat. Login melalui `/login`; kata sandi awal wajib diganti dengan kata sandi baru minimal 12 karakter.
 
+## Deploy ke Vercel
+
+Aplikasi sudah siap untuk Vercel: Next.js, driver database Neon HTTP (serverless), dan tidak ada penulisan ke filesystem. Tidak perlu `vercel.json` karena Vercel mendeteksi Next.js otomatis.
+
+### 1. Siapkan database Neon
+
+1. Buat project di [neon.tech](https://neon.tech), lalu salin connection string PostgreSQL-nya (disarankan yang **pooled**).
+2. Di komputer lokal, isi `DATABASE_URL` di `.env.local`, lalu terapkan migrasi:
+   ```powershell
+   npm run db:migrate
+   ```
+3. Buat akun admin pertama (set `ADMIN_EMAIL`, `ADMIN_PASSWORD`, opsional `ADMIN_NAME` di `.env.local`):
+   ```powershell
+   npm run db:seed-admin
+   ```
+   Setelah berhasil, hapus `ADMIN_PASSWORD` dari `.env.local`.
+
+Jangan menjalankan migrasi/seed otomatis saat build Vercel: build bisa berjalan berkali-kali (preview + production) dan tidak boleh mengubah database.
+
+### 2. Import repository ke Vercel
+
+1. Push repository ini ke GitHub/GitLab/Bitbucket.
+2. Buka [vercel.com/new](https://vercel.com/new), pilih repository tersebut.
+3. Framework preset terdeteksi **Next.js**. Biarkan build command `npm run build` dan output default.
+4. Root directory: biarkan default.
+
+`package.json` sudah menetapkan `engines.node >= 20.9.0`, jadi Vercel memakai Node.js versi yang didukung.
+
+### 3. Isi Environment Variables
+
+Di **Project → Settings → Environment Variables**, tambahkan variabel berikut untuk environment **Production** dan **Preview**:
+
+| Variabel | Wajib | Keterangan |
+| --- | --- | --- |
+| `DATABASE_URL` | Ya | Connection string Neon |
+| `AUTH_SECRET` | Ya | Rahasia Auth.js, buat dengan `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"` |
+| `NEXT_PUBLIC_APP_URL` | Ya | URL publik aplikasi, mis. `https://nama-proyek.vercel.app` (bukan `localhost`) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Tidak | Untuk kirim email laporan (lihat bagian Email laporan) |
+| `RESEND_API_KEY`, `REPORT_EMAIL_FROM` | Tidak | Alternatif pengiriman email lewat Resend |
+| `REPORT_EMAIL_REPLY_TO` | Tidak | Alamat balasan email laporan |
+
+`AUTH_TRUST_HOST` tidak perlu diisi di Vercel (sudah otomatis). `ADMIN_EMAIL`/`ADMIN_PASSWORD` tidak perlu diisi di Vercel karena seed admin dijalankan dari lokal.
+
+`NEXT_PUBLIC_APP_URL` ikut disematkan saat build. Jika baru diubah, lakukan **Redeploy** agar tautan laporan di email benar.
+
+### 4. Deploy
+
+Klik **Deploy**. Setelah selesai:
+
+1. Salin domain hasil deploy ke `NEXT_PUBLIC_APP_URL` (jika belum), lalu **Redeploy**.
+2. Buka `https://domain-anda/login` dan masuk dengan akun admin hasil seed.
+3. Ganti kata sandi awal saat diminta.
+
+### Jika terjadi error
+
+- **`MissingSecret` / login gagal** → `AUTH_SECRET` belum diisi di Vercel, lalu redeploy.
+- **`DATABASE_URL is missing`** → variabel belum diisi atau belum di-redeploy setelah diisi.
+- **Tautan laporan mengarah ke localhost** → `NEXT_PUBLIC_APP_URL` salah/kosong; perbaiki lalu redeploy.
+- **Email gagal terkirim** → `SMTP_FROM`/`REPORT_EMAIL_FROM` harus alamat yang sudah diverifikasi di penyedia email; untuk Gmail gunakan App Password.
+- **Tabel tidak ditemukan** → migrasi belum dijalankan ke database Neon yang dipakai Vercel (`npm run db:migrate`).
+
 ## Struktur utama
 
 - `src/app/page.tsx` — halaman depan yang selalu mengarahkan ke `/login`.

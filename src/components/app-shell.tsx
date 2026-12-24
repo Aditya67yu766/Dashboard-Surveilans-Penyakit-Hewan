@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   LogOut,
   Mail,
+  MailPlus,
   Menu,
   Plus,
   X,
@@ -22,6 +23,7 @@ const navigation = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/investigasi", label: "Investigasi", icon: ClipboardList },
   { href: "/kirim-laporan", label: "Kirim laporan", icon: Mail },
+  { href: "/email-penerima", label: "Email penerima", icon: MailPlus },
   { href: "/analitik", label: "Analitik", icon: ChartSpline },
 ];
 
@@ -122,5 +124,6 @@ function pageLabel(pathname: string) {
   if (pathname.startsWith("/investigasi/")) return "Detail investigasi";
   if (pathname === "/investigasi") return "Investigasi";
   if (pathname === "/kirim-laporan") return "Kirim laporan ke email";
+  if (pathname === "/email-penerima") return "Email penerima";
   return "Dashboard";
 }

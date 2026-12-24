@@ -128,6 +128,19 @@ export const reportLinks = pgTable(
   ],
 );
 
+export const emailRecipients = pgTable(
+  "email_recipients",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    email: varchar("email", { length: 255 }).notNull(),
+    createdBy: uuid("created_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("email_recipients_email_uq").on(table.email),
+  ],
+);
+
 export const reportSends = pgTable(
   "report_sends",
   {

@@ -96,6 +96,43 @@ export type ReportSendHistoryItem = {
   createdAt: string;
 };
 
+export type EmailRecipient = {
+  id: string;
+  email: string;
+  createdAt: string;
+};
+
+export type AddEmailRecipientsResult = {
+  items: EmailRecipient[];
+  added: string[];
+  duplicates: string[];
+  invalid: string[];
+};
+
+export async function apiListEmailRecipients(): Promise<EmailRecipient[]> {
+  const data = await parseJson<{ items: EmailRecipient[] }>(
+    await fetch("/api/email-recipients", { cache: "no-store" }),
+  );
+  return data.items;
+}
+
+export async function apiAddEmailRecipients(emails: string[]): Promise<AddEmailRecipientsResult> {
+  return parseJson<AddEmailRecipientsResult>(
+    await fetch("/api/email-recipients", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ emails }),
+    }),
+  );
+}
+
+export async function apiDeleteEmailRecipient(id: string): Promise<boolean> {
+  const response = await fetch(`/api/email-recipients/${encodeURIComponent(id)}`, { method: "DELETE" });
+  if (response.status === 404) return false;
+  await parseJson<{ ok: boolean }>(response);
+  return true;
+}
+
 export async function apiGetEmailDeliveryStatus(): Promise<EmailDeliveryStatus> {
   return parseJson<EmailDeliveryStatus>(
     await fetch("/api/reports/send", { cache: "no-store" }),

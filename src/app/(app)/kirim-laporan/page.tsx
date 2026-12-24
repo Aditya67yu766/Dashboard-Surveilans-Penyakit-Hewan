@@ -17,6 +17,7 @@ import {
   Mail,
 
   Paperclip,
+  Plus,
   RotateCw,
   Search,
   Send,
@@ -33,8 +34,10 @@ import {
   apiDeleteReportSend,
   apiGetEmailDeliveryStatus,
   apiGetReportSendHistory,
+  apiListEmailRecipients,
   apiSendReport,
   type EmailDeliveryStatus,
+  type EmailRecipient,
   type ReportSendHistoryItem,
   type ReportSendResult,
 } from "@/lib/api";
@@ -57,6 +60,9 @@ export default function SendReportPage() {
   const [reportId, setReportId] = useState("");
   const [recipients, setRecipients] = useState<string[]>([]);
   const [draftEmail, setDraftEmail] = useState("");
+  const [savedRecipients, setSavedRecipients] = useState<EmailRecipient[]>([]);
+  const [recipientMenuOpen, setRecipientMenuOpen] = useState(false);
+  const [recipientHighlight, setRecipientHighlight] = useState(0);
   const [subject, setSubject] = useState("");
   const [message, setMessage] = useState("");
   const [includeSummary, setIncludeSummary] = useState(true);
@@ -76,6 +82,11 @@ export default function SendReportPage() {
     apiGetEmailDeliveryStatus()
       .then((status) => {
         if (active) setEmailStatus(status);
+      })
+      .catch(() => undefined);
+    apiListEmailRecipients()
+      .then((items) => {
+        if (active) setSavedRecipients(items);
       })
       .catch(() => undefined);
     return () => {
@@ -147,6 +158,24 @@ export default function SendReportPage() {
   const displaySubject = subject.trim() || autoSubject;
   const recipientLabel = recipients.length ? recipients.join(", ") : "Belum ada penerima";
   const myEmail = session?.user.email?.toLowerCase() ?? "";
+  const normalizedDraft = draftEmail.trim().toLowerCase();
+  const recipientSuggestions = useMemo(() => {
+    const selectedSet = new Set(recipients);
+    const keyword = draftEmail.trim().toLowerCase();
+    return savedRecipients
+      .filter((item) => !selectedSet.has(item.email))
+      .filter((item) => !keyword || item.email.includes(keyword))
+      .slice(0, 8);
+  }, [savedRecipients, recipients, draftEmail]);
+  const activeSuggestionIndex = recipientSuggestions.length
+    ? Math.min(recipientHighlight, recipientSuggestions.length - 1)
+    : -1;
+  const showRecipientMenu = recipientMenuOpen && (recipientSuggestions.length > 0 || normalizedDraft.length > 0);
+  const canAddTypedEmail =
+    Boolean(normalizedDraft) &&
+    EMAIL_RE.test(normalizedDraft) &&
+    !recipients.includes(normalizedDraft) &&
+    !savedRecipients.some((item) => item.email === normalizedDraft);
 
   function addRecipients(raw: string) {
     const candidates = raw
@@ -318,7 +347,14 @@ export default function SendReportPage() {
                     <h3>Penerima</h3>
                     <span>{recipients.length}/{MAX_RECIPIENTS} email</span>
                   </div>
-                  <div className="send-recipient-box">
+                  <div
+                    className="send-recipient-box"
+                    onBlur={(event) => {
+                      if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+                      setRecipientMenuOpen(false);
+                      if (draftEmail.trim()) addRecipients(draftEmail);
+                    }}
+                  >
                     {recipients.map((email) => (
                       <span className="send-recipient" key={email}>
                         {email}
@@ -329,15 +365,62 @@ export default function SendReportPage() {
                       className="send-recipient-input"
                       type="email"
                       inputMode="email"
-                      autoComplete="email"
-                      value={draftEmail}
-                      placeholder={recipients.length ? "Tambah email lain…" : "nama@instansi.go.id"}
+                      autoComplete="off"
+                      role="combobox"
                       aria-label="Alamat email penerima"
-                      onChange={(event) => setDraftEmail(event.target.value)}
+                      aria-autocomplete="list"
+                      aria-expanded={showRecipientMenu}
+                      aria-controls="recipient-email-suggestions"
+                      value={draftEmail}
+                      placeholder={recipients.length ? "Cari atau tambah email lain…" : "Cari email tersimpan atau ketik email baru…"}
+                      onFocus={() => setRecipientMenuOpen(true)}
+                      onChange={(event) => {
+                        setDraftEmail(event.target.value);
+                        setRecipientHighlight(0);
+                        setRecipientMenuOpen(true);
+                      }}
                       onKeyDown={(event) => {
+                        if (event.key === "ArrowDown") {
+                          event.preventDefault();
+                          setRecipientMenuOpen(true);
+                          if (recipientSuggestions.length > 0) {
+                            setRecipientHighlight((current) => {
+                              const base = Math.min(current, recipientSuggestions.length - 1);
+                              return (base + 1) % recipientSuggestions.length;
+                            });
+                          }
+                          return;
+                        }
+                        if (event.key === "ArrowUp") {
+                          event.preventDefault();
+                          setRecipientMenuOpen(true);
+                          if (recipientSuggestions.length > 0) {
+                            setRecipientHighlight((current) => {
+                              const base = Math.min(current, recipientSuggestions.length - 1);
+                              return (base - 1 + recipientSuggestions.length) % recipientSuggestions.length;
+                            });
+                          }
+                          return;
+                        }
+                        if (event.key === "Escape") {
+                          setRecipientMenuOpen(false);
+                          return;
+                        }
                         if (event.key === "Enter" || event.key === "," || event.key === ";") {
                           event.preventDefault();
-                          addRecipients(draftEmail);
+                          if (
+                            event.key === "Enter" &&
+                            normalizedDraft &&
+                            !EMAIL_RE.test(normalizedDraft) &&
+                            showRecipientMenu &&
+                            activeSuggestionIndex >= 0
+                          ) {
+                            addRecipients(recipientSuggestions[activeSuggestionIndex].email);
+                          } else {
+                            addRecipients(draftEmail);
+                          }
+                          setRecipientHighlight(0);
+                          setRecipientMenuOpen(true);
                         }
                         if (event.key === "Backspace" && !draftEmail && recipients.length > 0) {
                           removeRecipient(recipients[recipients.length - 1]);
@@ -350,18 +433,72 @@ export default function SendReportPage() {
                           addRecipients(pasted);
                         }
                       }}
-                      onBlur={() => {
-                        if (draftEmail.trim()) addRecipients(draftEmail);
-                      }}
                     />
+                    {showRecipientMenu && (
+                      <div className="send-recipient-menu" id="recipient-email-suggestions" role="listbox">
+                        {recipientSuggestions.length > 0 && (
+                          <>
+                            <div className="send-recipient-menu-label">Daftar tersimpan</div>
+                            <div className="send-recipient-menu-list">
+                              {recipientSuggestions.map((item, index) => (
+                                <button
+                                  type="button"
+                                  key={item.id}
+                                  role="option"
+                                  aria-selected={index === activeSuggestionIndex}
+                                  className={`send-recipient-option ${index === activeSuggestionIndex ? "is-active" : ""}`}
+                                  onMouseEnter={() => setRecipientHighlight(index)}
+                                  onMouseDown={(event) => event.preventDefault()}
+                                  onClick={() => {
+                                    addRecipients(item.email);
+                                    setRecipientHighlight(0);
+                                  }}
+                                >
+                                  <span className="send-recipient-option-icon"><Users size={12} /></span>
+                                  <span className="send-recipient-option-email">{item.email}</span>
+                                </button>
+                              ))}
+                            </div>
+                          </>
+                        )}
+                        {recipientSuggestions.length === 0 && normalizedDraft && !EMAIL_RE.test(normalizedDraft) && (
+                          <div className="send-recipient-menu-empty">
+                            Tidak ada email tersimpan yang cocok. Ketik alamat email lengkap untuk menambah.
+                          </div>
+                        )}
+                        {canAddTypedEmail && (
+                          <button
+                            type="button"
+                            className="send-recipient-option is-new"
+                            onMouseDown={(event) => event.preventDefault()}
+                            onClick={() => {
+                              addRecipients(normalizedDraft);
+                              setRecipientHighlight(0);
+                            }}
+                          >
+                            <span className="send-recipient-option-icon"><Plus size={12} /></span>
+                            <span className="send-recipient-option-email">Tambah email baru: <strong>{normalizedDraft}</strong></span>
+                          </button>
+                        )}
+                        <div className="send-recipient-menu-foot">
+                          <span>{savedRecipients.length} email tersimpan</span>
+                          <Link href="/email-penerima" onClick={() => setRecipientMenuOpen(false)}>Kelola daftar</Link>
+                        </div>
+                      </div>
+                    )}
                   </div>
                   <div className="send-recipient-foot">
-                    <span>Tekan Enter atau koma untuk menambah.</span>
-                    {session?.user.email && !recipients.includes(myEmail) && (
-                      <button type="button" className="send-use-self" onClick={() => addRecipients(myEmail)}>
-                        <Sparkles size={11} /> Gunakan email saya
-                      </button>
-                    )}
+                    <span>Cari dari daftar tersimpan atau ketik email baru lalu tekan Enter.</span>
+                    <span className="send-recipient-foot-actions">
+                      <Link href="/email-penerima" className="send-use-self">
+                        <Users size={11} /> Kelola daftar email
+                      </Link>
+                      {session?.user.email && !recipients.includes(myEmail) && (
+                        <button type="button" className="send-use-self" onClick={() => addRecipients(myEmail)}>
+                          <Sparkles size={11} /> Gunakan email saya
+                        </button>
+                      )}
+                    </span>
                   </div>
                 </div>
               </div>

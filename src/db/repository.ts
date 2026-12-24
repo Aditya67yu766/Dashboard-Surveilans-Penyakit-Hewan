@@ -1,8 +1,8 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { unstable_cache, revalidateTag } from "next/cache";
-import { desc, eq, sql } from "drizzle-orm";
+import { asc, desc, eq, sql } from "drizzle-orm";
 import { db } from "./index";
-import { caseCalculations, investigations, investigationTables, reportLinks, reportSends } from "./schema";
+import { caseCalculations, emailRecipients, investigations, investigationTables, reportLinks, reportSends } from "./schema";
 import {
   getEpidemiology,
   getSpeciesCalculations,
@@ -346,6 +346,69 @@ export async function getPublicReport(token: string): Promise<Investigation | nu
     .returning();
   const share = shareFrom([updatedLink ?? link]);
   return { ...investigation, ...share };
+}
+
+type EmailRecipientRow = typeof emailRecipients.$inferSelect;
+export type EmailRecipient = {
+  id: string;
+  email: string;
+  createdAt: string;
+};
+
+const EMAIL_RECIPIENTS_CACHE_TAG = "email-recipients";
+const EMAIL_RECIPIENTS_CACHE_SECONDS = 300;
+
+function rowToEmailRecipient(row: EmailRecipientRow): EmailRecipient {
+  return {
+    id: row.id,
+    email: row.email,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+function invalidateEmailRecipientsCache(): void {
+  try {
+    revalidateTag(EMAIL_RECIPIENTS_CACHE_TAG, { expire: 0 });
+  } catch (error) {
+    console.error("Gagal merevalidasi cache email penerima:", error);
+  }
+}
+
+async function fetchEmailRecipients(): Promise<EmailRecipient[]> {
+  const rows = await db.select().from(emailRecipients).orderBy(asc(emailRecipients.email));
+  return rows.map(rowToEmailRecipient);
+}
+
+const getCachedEmailRecipients = unstable_cache(
+  fetchEmailRecipients,
+  ["email-recipients-list-v1"],
+  { tags: [EMAIL_RECIPIENTS_CACHE_TAG], revalidate: EMAIL_RECIPIENTS_CACHE_SECONDS },
+);
+
+export function listEmailRecipients(): Promise<EmailRecipient[]> {
+  return getCachedEmailRecipients();
+}
+
+export async function addEmailRecipients(emails: string[]): Promise<EmailRecipient[]> {
+  const unique = [...new Set(emails.map((email) => email.trim().toLowerCase()).filter(Boolean))];
+  if (unique.length === 0) return [];
+  const inserted = await db
+    .insert(emailRecipients)
+    .values(unique.map((email) => ({ email })))
+    .onConflictDoNothing({ target: emailRecipients.email })
+    .returning();
+  if (inserted.length > 0) invalidateEmailRecipientsCache();
+  return inserted.map(rowToEmailRecipient);
+}
+
+export async function deleteEmailRecipient(id: string): Promise<boolean> {
+  if (!isUuid(id)) return false;
+  const result = await db
+    .delete(emailRecipients)
+    .where(eq(emailRecipients.id, id))
+    .returning({ id: emailRecipients.id });
+  if (result.length > 0) invalidateEmailRecipientsCache();
+  return result.length > 0;
 }
 
 export type ReportSendOutcome = "delivered" | "not_configured" | "failed";

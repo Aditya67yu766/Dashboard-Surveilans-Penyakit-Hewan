@@ -11,10 +11,12 @@ import {
   Mail,
   MailPlus,
   Menu,
+  Moon,
   Plus,
+  Sun,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { signOut, useSession } from "next-auth/react";
 import { NotificationBell } from "@/components/notification-bell";
 import { clearInvestigationSessionDrafts } from "@/lib/session-drafts";
@@ -30,8 +32,19 @@ const navigation = [
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [darkMode, setDarkMode] = useState(false);
   const { data: session } = useSession();
   const onPublicReport = pathname.startsWith("/laporan/");
+
+  useEffect(() => {
+    if (darkMode) {
+      document.documentElement.classList.add("dark");
+      document.body.classList.add("dark");
+    } else {
+      document.documentElement.classList.remove("dark");
+      document.body.classList.remove("dark");
+    }
+  }, [darkMode]);
 
   if (onPublicReport || pathname === "/login" || pathname === "/ganti-password") return <>{children}</>;
 
@@ -104,6 +117,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
           <div className="topbar-actions">
             <NotificationBell />
+            <button
+              type="button"
+              className="icon-button theme-toggle"
+              aria-label={darkMode ? "Aktifkan tema terang" : "Aktifkan tema gelap"}
+              title={darkMode ? "Tema terang" : "Tema gelap"}
+              onClick={() => setDarkMode((prev) => !prev)}
+            >
+              {darkMode ? <Sun size={18} /> : <Moon size={18} />}
+            </button>
             <Link href="/profil" className="topbar-user" aria-label="Buka profil administrator" title="Profil administrator">
               <div className="topbar-avatar">{initials}</div>
               <span className="topbar-name">{session?.user.name ?? "Pengguna BVET"}</span>

@@ -157,7 +157,7 @@ export function InvestigationList({
                     <td>{formatWibDateTime(investigation.updatedAt)}</td>
                     <td>
                       <div className="row-actions">
-                        <button className="icon-button" aria-label={`Lihat isian ${investigation.nomorFormulir}`} title="Lihat isian formulir" onClick={() => openPreview(investigation)}><Eye size={15} /></button>
+                        <button className="icon-button icon-eye" aria-label={`Lihat isian ${investigation.nomorFormulir}`} title="Lihat isian formulir" onClick={() => openPreview(investigation)}><Eye size={15} /></button>
                         <Link aria-label={`Buka ${investigation.nomorFormulir}`} className="icon-button" href={`/investigasi/${investigation.id}`}><ArrowUpRight size={16} /></Link>
                       </div>
                     </td>

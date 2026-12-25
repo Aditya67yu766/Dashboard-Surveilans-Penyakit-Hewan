@@ -167,7 +167,7 @@ export default function InvestigationDetailPage() {
         </div>
         <div className="heading-actions">
           <Link className="button button-secondary" href="/investigasi"><ArrowLeft size={14} /> Kembali</Link>
-          <button className="button button-secondary" onClick={() => setFormOpen(true)}><Eye size={14} /> Lihat isian</button>
+          <button className="button button-secondary icon-eye" onClick={() => setFormOpen(true)}><Eye size={14} /> Lihat isian</button>
           {!validated && <Link className="button button-primary" href={`/investigasi/baru?id=${investigation.id}`}><Pencil size={14} /> Lanjutkan draft</Link>}
           {validated && <Link className="button button-primary" href={`/investigasi/${investigation.id}/laporan`}><FileDown size={14} /> Cetak / PDF</Link>}
         </div>

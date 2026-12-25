@@ -59,7 +59,7 @@ export default function LoginPage() {
             <input id="login-password" type={showPassword ? "text" : "password"} autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} />
             <button
               type="button"
-              className="auth-toggle"
+              className="auth-toggle icon-eye"
               aria-label={showPassword ? "Sembunyikan kata sandi" : "Tampilkan kata sandi"}
               aria-pressed={showPassword}
               onClick={() => setShowPassword((value) => !value)}

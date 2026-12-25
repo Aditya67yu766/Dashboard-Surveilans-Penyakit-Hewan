@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import {
   AlertCircle,
   CheckCircle2,
@@ -132,9 +131,6 @@ export default function EmailRecipientsPage() {
           <h1>Email penerima</h1>
           <p>Simpan daftar alamat email penerima laporan agar dapat dipilih dan dicari saat mengirim laporan.</p>
         </div>
-        <Link className="button button-secondary" href="/kirim-laporan">
-          <Mail size={14} /> Kirim laporan
-        </Link>
       </div>
 
       {feedback && (

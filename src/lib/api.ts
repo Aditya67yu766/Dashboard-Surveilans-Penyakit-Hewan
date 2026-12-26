@@ -99,7 +99,15 @@ export type ReportSendHistoryItem = {
 export type EmailRecipient = {
   id: string;
   email: string;
+  namaPenerima?: string | null;
+  instansi?: string | null;
   createdAt: string;
+};
+
+export type AddEmailRecipientInput = {
+  email: string;
+  namaPenerima?: string | null;
+  instansi?: string | null;
 };
 
 export type AddEmailRecipientsResult = {
@@ -116,12 +124,14 @@ export async function apiListEmailRecipients(): Promise<EmailRecipient[]> {
   return data.items;
 }
 
-export async function apiAddEmailRecipients(emails: string[]): Promise<AddEmailRecipientsResult> {
+export async function apiAddEmailRecipients(
+  recipients: AddEmailRecipientInput[],
+): Promise<AddEmailRecipientsResult> {
   return parseJson<AddEmailRecipientsResult>(
     await fetch("/api/email-recipients", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ emails }),
+      body: JSON.stringify({ recipients }),
     }),
   );
 }

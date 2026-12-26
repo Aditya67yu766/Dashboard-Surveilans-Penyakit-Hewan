@@ -21,6 +21,7 @@ import {
   isZoonosisCase,
   nextUnusedAnimalId,
   normalizeLegacyDates,
+  syncAnimalIdTables,
   syncLineListingDate,
   syncLineListingFirstSickDate,
   syncVaccinationCoverage,
@@ -540,18 +541,54 @@ test("adds animal ID, status, and destination columns to the case timeline", () 
     { id_hewan: "SP-002", spesies: "sapi" },
     { id_hewan: "SP-001", spesies: "sapi" },
   ];
-  investigation.tables.pemeriksaan_fisik = [
-    { id_hewan: "SP-002" },
-    { id_hewan: "SP-003" },
-  ];
-  assert.deepEqual(getAnimalIds(investigation), ["SP-001", "SP-002", "SP-003"]);
-  assert.equal(nextUnusedAnimalId(getAnimalIds(investigation), ["SP-001", "SP-003"]), "SP-002");
-  assert.equal(nextUnusedAnimalId(getAnimalIds(investigation), ["SP-001", "SP-002", "SP-003"]), undefined);
+  // Tabel turunan tidak menjadi sumber ID baru; hanya line listing dan field
+  // "ID hewan pertama sakit" di Bagian D.
+  investigation.tables.pemeriksaan_fisik = [{ id_hewan: "SP-003" }];
+  investigation.fields.id_hewan_pertama_sakit = "SP-004";
+  assert.deepEqual(getAnimalIds(investigation), ["SP-001", "SP-002", "SP-004"]);
+  assert.equal(nextUnusedAnimalId(getAnimalIds(investigation), ["SP-001", "SP-004"]), "SP-002");
+  assert.equal(nextUnusedAnimalId(getAnimalIds(investigation), ["SP-001", "SP-002", "SP-004"]), undefined);
 
   const physical = formSections.find((section) => section.id === "G")?.tables?.find((table) => table.key === "pemeriksaan_fisik");
   const physicalId = physical?.columns.find((column) => column.key === "id_hewan");
   assert.equal(physicalId?.type, "select");
   assert.equal(physicalId?.optionsFrom, "animalIds");
+});
+
+test("syncs animal ID rows into timeline and physical exam tables automatically", () => {
+  const investigation = validInvestigation();
+  investigation.tables.line_listing = [
+    { id_hewan: "SP-001", spesies: "sapi" },
+    { id_hewan: "SP-002", spesies: "sapi" },
+    { id_hewan: "SP-001", spesies: "sapi" },
+  ];
+
+  const synced = syncAnimalIdTables(investigation);
+  assert.deepEqual(synced.tables.timeline?.map((row) => row.id_hewan), ["SP-001", "SP-002"]);
+  assert.deepEqual(synced.tables.pemeriksaan_fisik?.map((row) => row.id_hewan), ["SP-001", "SP-002"]);
+  // Baris hasil sinkronisasi hanya terisi ID hewan.
+  assert.ok(synced.tables.timeline?.every((row) => Object.entries(row).every(([key, value]) => key === "id_hewan" || value === "")));
+
+  // Idempoten: sinkronisasi ulang tidak menambah baris baru.
+  assert.equal(syncAnimalIdTables(synced), synced);
+
+  // Isian manual pada tabel turunan tidak tertimpa atau terhapus.
+  synced.tables.pemeriksaan_fisik = [
+    { ...synced.tables.pemeriksaan_fisik![0], suhu_c: "39.5" },
+    synced.tables.pemeriksaan_fisik![1],
+  ];
+  investigation.tables.line_listing = [{ id_hewan: "SP-001", spesies: "sapi" }];
+  synced.tables.line_listing = investigation.tables.line_listing;
+  const cleaned = syncAnimalIdTables(synced);
+  assert.deepEqual(cleaned.tables.pemeriksaan_fisik?.map((row) => row.id_hewan), ["SP-001"]);
+  assert.equal(cleaned.tables.pemeriksaan_fisik?.[0].suhu_c, "39.5");
+
+  // Field "ID hewan pertama sakit" juga menjadi sumber ID hewan.
+  investigation.fields.id_hewan_pertama_sakit = "SP-009";
+  const fromField = syncAnimalIdTables(investigation);
+  assert.ok(getAnimalIds(fromField).includes("SP-009"));
+  assert.ok(fromField.tables.timeline?.some((row) => row.id_hewan === "SP-009"));
+  assert.ok(fromField.tables.pemeriksaan_fisik?.some((row) => row.id_hewan === "SP-009"));
 });
 
 test("links species choices in later tables to the population per species table", () => {

@@ -352,7 +352,15 @@ type EmailRecipientRow = typeof emailRecipients.$inferSelect;
 export type EmailRecipient = {
   id: string;
   email: string;
+  namaPenerima?: string | null;
+  instansi?: string | null;
   createdAt: string;
+};
+
+export type AddEmailRecipientInput = {
+  email: string;
+  namaPenerima?: string | null;
+  instansi?: string | null;
 };
 
 const EMAIL_RECIPIENTS_CACHE_TAG = "email-recipients";
@@ -362,6 +370,8 @@ function rowToEmailRecipient(row: EmailRecipientRow): EmailRecipient {
   return {
     id: row.id,
     email: row.email,
+    namaPenerima: row.namaPenerima ?? null,
+    instansi: row.instansi ?? null,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -389,12 +399,25 @@ export function listEmailRecipients(): Promise<EmailRecipient[]> {
   return getCachedEmailRecipients();
 }
 
-export async function addEmailRecipients(emails: string[]): Promise<EmailRecipient[]> {
-  const unique = [...new Set(emails.map((email) => email.trim().toLowerCase()).filter(Boolean))];
-  if (unique.length === 0) return [];
+export async function addEmailRecipients(
+  recipients: AddEmailRecipientInput[],
+): Promise<EmailRecipient[]> {
+  const seen = new Set<string>();
+  const rows: Array<{ email: string; namaPenerima: string | null; instansi: string | null }> = [];
+  for (const recipient of recipients) {
+    const email = recipient.email.trim().toLowerCase();
+    if (!email || seen.has(email)) continue;
+    seen.add(email);
+    rows.push({
+      email,
+      namaPenerima: recipient.namaPenerima?.trim() || null,
+      instansi: recipient.instansi?.trim() || null,
+    });
+  }
+  if (rows.length === 0) return [];
   const inserted = await db
     .insert(emailRecipients)
-    .values(unique.map((email) => ({ email })))
+    .values(rows)
     .onConflictDoNothing({ target: emailRecipients.email })
     .returning();
   if (inserted.length > 0) invalidateEmailRecipientsCache();

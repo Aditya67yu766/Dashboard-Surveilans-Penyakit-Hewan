@@ -22,6 +22,7 @@ import {
   isZoonosisCase,
   nextUnusedAnimalId,
   parseAttachments,
+  syncAnimalIdTables,
   syncLineListingDate,
   syncVaccinationCoverage,
   validationFindings,
@@ -95,6 +96,7 @@ function NewInvestigationForm() {
   const [pendingTarget, setPendingTarget] = useState<{ key: string; step: number; token: number } | null>(null);
   const handledTarget = useRef<number | null>(null);
   const targetSequence = useRef(0);
+  const formCardRef = useRef<HTMLElement | null>(null);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const [validating, setValidating] = useState(false);
@@ -183,7 +185,8 @@ function NewInvestigationForm() {
     handledTarget.current = pendingTarget.token;
     const target = document.querySelector(`[data-field-key="${pendingTarget.key}"], [data-table-key="${pendingTarget.key}"]`);
     if (!target) return;
-    target.scrollIntoView({ behavior: "smooth", block: "center" });
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    target.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "center" });
     const control = target instanceof HTMLElement && target.matches("input, select, textarea")
       ? target
       : target.querySelector("input, select, textarea");
@@ -258,7 +261,9 @@ function NewInvestigationForm() {
         return;
       }
     }
-    setInvestigation({ ...investigation, fields });
+    let next: Investigation = { ...investigation, fields };
+    if (key === "id_hewan_pertama_sakit") next = syncAnimalIdTables(next);
+    setInvestigation(next);
     setError(null);
   }
 
@@ -272,7 +277,9 @@ function NewInvestigationForm() {
       const firstId = String(firstRow?.id_hewan ?? "").trim();
       if (firstId) fields.id_hewan_pertama_sakit = firstId;
     }
-    setInvestigation(syncVaccinationCoverage({ ...investigation, fields, tables }));
+    let next = syncVaccinationCoverage({ ...investigation, fields, tables });
+    if (key === "line_listing") next = syncAnimalIdTables(next);
+    setInvestigation(next);
     setError(null);
   }
 
@@ -282,6 +289,26 @@ function NewInvestigationForm() {
     if (key) {
       targetSequence.current += 1;
       setPendingTarget({ key, step: finding.sectionIndex, token: targetSequence.current });
+    }
+  }
+
+  // Pindah bagian selalu mulai dari atas kartu formulir agar tidak mendarat di
+  // tengah/bawah bagian baru saat pengguna sedang menggulir halaman.
+  function goToStep(index: number) {
+    const nextIndex = Math.min(Math.max(index, 0), formSections.length - 1);
+    const changed = nextIndex !== activeStep;
+    if (changed) setActiveStep(nextIndex);
+    const scroll = () => {
+      const card = formCardRef.current;
+      if (!card) return;
+      const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const top = Math.max(0, card.getBoundingClientRect().top + window.scrollY - 80);
+      window.scrollTo({ top, behavior: reduceMotion ? "auto" : "smooth" });
+    };
+    if (changed) {
+      window.requestAnimationFrame(scroll);
+    } else {
+      scroll();
     }
   }
 
@@ -406,7 +433,7 @@ function NewInvestigationForm() {
               <button
                 key={section.id}
                 className={`step-link ${index === activeStep ? "active" : ""} ${index < activeStep ? "done" : ""}`}
-                onClick={() => setActiveStep(index)}
+                onClick={() => goToStep(index)}
               >
                 <span className="step-number">{index < activeStep ? <Check size={12} /> : index + 1}</span>
                 <span>{section.id === "lampiran" ? "Lampiran & parameter" : `${section.id}. ${section.title}`}</span>
@@ -422,7 +449,7 @@ function NewInvestigationForm() {
           </div>
         </aside>
 
-        <section className="form-card anim-rise" style={{ "--d": "180ms" } as React.CSSProperties}>
+        <section ref={formCardRef} className="form-card anim-rise" style={{ "--d": "180ms" } as React.CSSProperties}>
           <div className="form-card-header">
             <div className="form-card-heading">
               <span className="form-card-icon"><ClipboardList size={18} /></span>
@@ -547,11 +574,11 @@ function NewInvestigationForm() {
             <div className="inline-error" role="alert"><strong>{error}</strong></div>
           )}
           <div className="form-footer">
-            <button className="button button-secondary" onClick={() => activeStep > 0 ? setActiveStep(activeStep - 1) : router.push("/investigasi")}><ArrowLeft size={14} /> Sebelumnya</button>
+            <button className="button button-secondary" onClick={() => activeStep > 0 ? goToStep(activeStep - 1) : router.push("/investigasi")}><ArrowLeft size={14} /> Sebelumnya</button>
             <div className="form-footer-right">
               <button className="button button-secondary" onClick={saveDraft} disabled={saving}><Save size={14} /> {saving ? "Menyimpan..." : "Simpan draft"}</button>
               {activeStep < formSections.length - 1 ? (
-                <button className="button button-primary" onClick={() => setActiveStep(activeStep + 1)}>Berikutnya <ArrowRight size={14} /></button>
+                <button className="button button-primary" onClick={() => goToStep(activeStep + 1)}>Berikutnya <ArrowRight size={14} /></button>
               ) : (
                 <button className="button button-primary" onClick={validateReport} disabled={saving || validating}><CheckCircle2 size={14} /> {validating ? "Memvalidasi..." : "Validasi & sahkan"}</button>
               )}

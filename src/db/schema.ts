@@ -133,6 +133,8 @@ export const emailRecipients = pgTable(
   {
     id: uuid("id").defaultRandom().primaryKey(),
     email: varchar("email", { length: 255 }).notNull(),
+    namaPenerima: varchar("nama_penerima", { length: 255 }),
+    instansi: varchar("instansi", { length: 255 }),
     createdBy: uuid("created_by"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },

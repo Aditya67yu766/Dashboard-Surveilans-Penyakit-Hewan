@@ -455,7 +455,14 @@ export default function SendReportPage() {
                                   }}
                                 >
                                   <span className="send-recipient-option-icon"><Users size={12} /></span>
-                                  <span className="send-recipient-option-email">{item.email}</span>
+                                  <div className="send-recipient-option-text">
+                                    <span className="send-recipient-option-email">{item.email}</span>
+                                    {(item.namaPenerima || item.instansi) && (
+                                      <span className="send-recipient-option-meta">
+                                        {[item.namaPenerima, item.instansi].filter(Boolean).join(" · ")}
+                                      </span>
+                                    )}
+                                  </div>
                                 </button>
                               ))}
                             </div>

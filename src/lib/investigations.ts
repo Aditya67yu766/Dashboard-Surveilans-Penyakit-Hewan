@@ -1197,18 +1197,82 @@ export function nextUnusedAnimalId(animalIds: string[], usedIds: string[]): stri
   return animalIds.find((id) => !used.has(id));
 }
 
+/**
+ * Semua ID hewan bersumber dari Bagian D (Populasi & kasus): kolom ID hewan
+ * pada line listing dan field "ID hewan pertama sakit". Tabel turunan seperti
+ * Pemeriksaan fisik hanya memakai daftar ini, bukan menjadi sumber ID baru.
+ */
 export function getAnimalIds(investigation: Investigation): string[] {
   const seen = new Set<string>();
   const result: string[] = [];
-  for (const tableKey of ["line_listing", "pemeriksaan_fisik"]) {
-    for (const row of investigation.tables[tableKey] ?? []) {
+  const push = (value: unknown) => {
+    const id = String(value ?? "").trim();
+    if (!id || seen.has(id)) return;
+    seen.add(id);
+    result.push(id);
+  };
+  for (const row of investigation.tables.line_listing ?? []) push(row.id_hewan);
+  push(investigation.fields.id_hewan_pertama_sakit);
+  return result;
+}
+
+const ANIMAL_ID_SYNC_TABLES = ["timeline", "pemeriksaan_fisik"] as const;
+
+function tableDefinition(key: string): TableDefinition | undefined {
+  for (const section of formSections) {
+    const table = section.tables?.find((item) => item.key === key);
+    if (table) return table;
+  }
+  return undefined;
+}
+
+/**
+ * Menyelaraskan tabel turunan yang memakai ID hewan (Perkembangan kasus dan
+ * Pemeriksaan fisik) dengan ID hewan pada bagian Populasi & kasus: setiap ID
+ * hewan otomatis mendapat baris, dan baris kosong yang ID-nya sudah tidak ada
+ * dibersihkan tanpa menghapus baris yang sudah berisi data.
+ */
+export function syncAnimalIdTables(investigation: Investigation): Investigation {
+  const sourceIds: string[] = [];
+  const seen = new Set<string>();
+  const addSource = (value: unknown) => {
+    const id = String(value ?? "").trim();
+    if (!id || seen.has(id)) return;
+    seen.add(id);
+    sourceIds.push(id);
+  };
+  for (const row of investigation.tables.line_listing ?? []) addSource(row.id_hewan);
+  addSource(investigation.fields.id_hewan_pertama_sakit);
+
+  let tables = investigation.tables;
+  let changed = false;
+  for (const tableKey of ANIMAL_ID_SYNC_TABLES) {
+    const definition = tableDefinition(tableKey);
+    if (!definition) continue;
+    const rows = tables[tableKey] ?? [];
+    const keptRows = rows.filter((row) => {
       const id = String(row.id_hewan ?? "").trim();
-      if (!id || seen.has(id)) continue;
-      seen.add(id);
-      result.push(id);
+      if (!id || seen.has(id)) return true;
+      return Object.entries(row).some(
+        ([key, value]) => key !== "id_hewan" && String(value ?? "").trim() !== "",
+      );
+    });
+    const present = new Set(keptRows.map((row) => String(row.id_hewan ?? "").trim()).filter(Boolean));
+    const additions: FormRow[] = [];
+    for (const id of sourceIds) {
+      if (present.has(id)) continue;
+      present.add(id);
+      const row: FormRow = Object.fromEntries(definition.columns.map((column) => [column.key, ""]));
+      row.id_hewan = id;
+      additions.push(row);
+    }
+    const nextRows = [...keptRows, ...additions];
+    if (nextRows.length !== rows.length) {
+      tables = { ...tables, [tableKey]: nextRows };
+      changed = true;
     }
   }
-  return result;
+  return changed ? { ...investigation, tables } : investigation;
 }
 
 export function getPopulationSpecies(investigation: Investigation): string[] {

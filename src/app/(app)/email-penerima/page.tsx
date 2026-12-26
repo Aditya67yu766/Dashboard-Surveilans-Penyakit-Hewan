@@ -26,6 +26,8 @@ export default function EmailRecipientsPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [input, setInput] = useState("");
+  const [namaPenerima, setNamaPenerima] = useState("");
+  const [instansi, setInstansi] = useState("");
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -66,7 +68,12 @@ export default function EmailRecipientsPage() {
   const filtered = useMemo(() => {
     const keyword = query.trim().toLowerCase();
     if (!keyword) return items;
-    return items.filter((item) => item.email.includes(keyword));
+    return items.filter(
+      (item) =>
+        item.email.includes(keyword) ||
+        (item.namaPenerima ?? "").toLowerCase().includes(keyword) ||
+        (item.instansi ?? "").toLowerCase().includes(keyword),
+    );
   }, [items, query]);
 
   async function handleAdd(event: FormEvent<HTMLFormElement>) {
@@ -78,9 +85,13 @@ export default function EmailRecipientsPage() {
     setAdding(true);
     setFeedback(null);
     try {
-      const result = await apiAddEmailRecipients([input]);
+      const result = await apiAddEmailRecipients([
+        { email: input, namaPenerima: namaPenerima.trim() || undefined, instansi: instansi.trim() || undefined },
+      ]);
       setItems(result.items);
       setInput("");
+      setNamaPenerima("");
+      setInstansi("");
       const parts: string[] = [];
       if (result.added.length) parts.push(`${result.added.length} email ditambahkan`);
       if (result.duplicates.length) parts.push(`${result.duplicates.length} email sudah ada di daftar`);
@@ -167,9 +178,39 @@ export default function EmailRecipientsPage() {
                 {adding ? "Menambahkan..." : "Tambah email"}
               </button>
             </div>
-            <span className="field-hint">
-              Pisahkan beberapa email dengan koma, titik koma, spasi, atau baris baru untuk menambah sekaligus.
-            </span>
+          </div>
+
+          <div className="recipient-add-grid">
+            <div className="recipient-add-field">
+              <label className="field-label" htmlFor="recipient-nama-penerima-input">
+                Nama penerima <span className="recipient-add-optional">(opsional)</span>
+              </label>
+              <input
+                id="recipient-nama-penerima-input"
+                className="form-input"
+                type="text"
+                autoComplete="off"
+                value={namaPenerima}
+                placeholder="cth. Drh. Anisa Putri"
+                disabled={adding}
+                onChange={(event) => setNamaPenerima(event.target.value)}
+              />
+            </div>
+            <div className="recipient-add-field">
+              <label className="field-label" htmlFor="recipient-instansi-input">
+                Instansi / organisasi <span className="recipient-add-optional">(opsional)</span>
+              </label>
+              <input
+                id="recipient-instansi-input"
+                className="form-input"
+                type="text"
+                autoComplete="off"
+                value={instansi}
+                placeholder="cth. Dinas Peternakan Kabupaten Lampung Tengah"
+                disabled={adding}
+                onChange={(event) => setInstansi(event.target.value)}
+              />
+            </div>
           </div>
         </form>
       </div>
@@ -225,6 +266,8 @@ export default function EmailRecipientsPage() {
                 <tr>
                   <th>No</th>
                   <th>Alamat email</th>
+                  <th>Nama penerima</th>
+                  <th>Instansi</th>
                   <th>Ditambahkan</th>
                   <th className="recipient-table-action">Aksi</th>
                 </tr>
@@ -238,6 +281,8 @@ export default function EmailRecipientsPage() {
                         <Mail size={13} /> {item.email}
                       </span>
                     </td>
+                    <td>{item.namaPenerima ?? "—"}</td>
+                    <td>{item.instansi ?? "—"}</td>
                     <td>{formatWibDate(item.createdAt)}</td>
                     <td>
                       <div className="row-actions">

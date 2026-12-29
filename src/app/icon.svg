@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Surveilans Penyakit Hewan BVET Lampung">
+  <defs>
+    <linearGradient id="bg" x1="10" y1="4" x2="54" y2="60" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4F46E5"/>
+      <stop offset="0.55" stop-color="#2563EB"/>
+      <stop offset="1" stop-color="#0D9488"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(16 10) rotate(48) scale(46)">
+      <stop stop-color="#FFFFFF" stop-opacity="0.32"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="pawShadow" x="8" y="8" width="48" height="50" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="1.5" stdDeviation="1.4" flood-color="#1E1B4B" flood-opacity="0.28"/>
+    </filter>
+  </defs>
+
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#bg)"/>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#glow)"/>
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="15.25" fill="none" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="1.5"/>
+
+  <g fill="#FFFFFF" filter="url(#pawShadow)">
+    <ellipse cx="18.8" cy="27" rx="5.1" ry="7" transform="rotate(-26 18.8 27)"/>
+    <ellipse cx="27.2" cy="18.8" rx="5.1" ry="7.4" transform="rotate(-9 27.2 18.8)"/>
+    <ellipse cx="36.8" cy="18.8" rx="5.1" ry="7.4" transform="rotate(9 36.8 18.8)"/>
+    <ellipse cx="45.2" cy="27" rx="5.1" ry="7" transform="rotate(26 45.2 27)"/>
+    <path d="M32 28.2C25.8 28.2 17.6 34.7 17.6 42.2C17.6 47.6 21.8 50.3 25.8 48.8C28.4 47.8 30.2 47.2 32 47.2C33.8 47.2 35.6 47.8 38.2 48.8C42.2 50.3 46.4 47.6 46.4 42.2C46.4 34.7 38.2 28.2 32 28.2Z"/>
+  </g>
+
+  <path d="M32 38.2V43.2M29.5 40.7H34.5" stroke="url(#bg)" stroke-width="2.4" stroke-linecap="round" opacity="0.9"/>
+</svg>

@@ -46,7 +46,7 @@ export default function AnalyticsPage() {
       )}
 
       {selected ? (
-        <InvestigationInsights investigation={selected} />
+        <InvestigationInsights key={selected.id} investigation={selected} />
       ) : loading ? (
         <div className="panel anim-rise" style={{ "--d": "140ms" } as React.CSSProperties}><div className="chart-empty" style={{ height: 160 }}>Memuat investigasi...</div></div>
       ) : (

@@ -22,9 +22,18 @@ export type SpeciesCalculation = {
   population: number;
   sick: number;
   dead: number;
-  morbidity: number;
-  mortality: number;
-  cfr: number;
+  culled: number;
+  healthy: number;
+  morbidity: number | null;
+  morbidityReason: string | null;
+  mortality: number | null;
+  mortalityReason: string | null;
+  cfr: number | null;
+  cfrReason: string | null;
+  vaccinated: number | null;
+  vaccinationCoverage: number | null;
+  vaccinationReason: string | null;
+  vaccinationExcess: boolean;
 };
 
 export const users = pgTable(

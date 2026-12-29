@@ -13,9 +13,9 @@ function createDb() {
     ssl: isLocal ? false : "require",
     // Supabase (Supavisor, port 6543) tidak mendukung prepared statement.
     prepare: false,
-    // Beberapa koneksi per instance agar query paralel tidak mengantre satu per satu,
-    // tetapi tetap kecil supaya kuota koneksi pooler tidak cepat habis.
-    max: 3,
+    // Cukup untuk query paralel saat simpan (tabel, link, kalkulasi) agar tidak
+    // mengantre, tetapi tetap kecil supaya kuota koneksi pooler tidak cepat habis.
+    max: 5,
     // Jangan langsung memutus koneksi saat instance sedang idle; menghindari
     // handshake TLS ulang di setiap perpindahan halaman.
     idle_timeout: 60,

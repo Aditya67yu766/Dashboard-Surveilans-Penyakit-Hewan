@@ -6,6 +6,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowUpRight, CheckCircle2, Clock3, Copy, Eye, FileDown, Link2, LockKeyhole, Pencil, ShieldAlert, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  calculateHealthyPopulation,
   formatPercent,
   generateRecommendations,
   getEpidemiology,
@@ -168,7 +169,7 @@ export default function InvestigationDetailPage() {
         <div className="heading-actions">
           <Link className="button button-secondary" href="/investigasi"><ArrowLeft size={14} /> Kembali</Link>
           <button className="button button-secondary icon-eye" onClick={() => setFormOpen(true)}><Eye size={14} /> Lihat isian</button>
-          {!validated && <Link className="button button-primary" href={`/investigasi/baru?id=${investigation.id}`}><Pencil size={14} /> Lanjutkan draft</Link>}
+          {!validated && <Link className="button button-primary" href={`/investigasi/baru?id=${investigation.id}`} prefetch={false}><Pencil size={14} /> Lanjutkan draft</Link>}
           {validated && <Link className="button button-primary" href={`/investigasi/${investigation.id}/laporan`}><FileDown size={14} /> Cetak / PDF</Link>}
         </div>
       </div>
@@ -181,14 +182,14 @@ export default function InvestigationDetailPage() {
         <DetailMetric label="Status laporan" value={investigation.status === "validated" ? "Tervalidasi" : investigation.status === "archived" ? "Diarsipkan" : "Draft"} caption={investigation.validatedAt ? `Disahkan ${formatDateOnly(investigation.validatedAt)}` : "Belum disahkan"} />
         <DetailMetric label="Morbiditas" value={formatPercent(totals.morbidity)} caption={`${totals.sick.toLocaleString("id-ID")} dari ${totals.population.toLocaleString("id-ID")} hewan berisiko`} />
         <DetailMetric label="Mortalitas / CFR" value={`${formatPercent(totals.mortality)} / ${formatPercent(totals.cfr)}`} caption={`${totals.dead.toLocaleString("id-ID")} hewan mati`} />
-        <DetailMetric label="Estimasi R₀" value={totals.r0 === null ? "—" : totals.r0.toFixed(2)} caption={r0Status.label} />
+        <DetailMetric label="Estimasi R₀" value={totals.r0 === null ? "—" : totals.r0.toFixed(2)} caption={totals.r0 === null ? (totals.r0Reason ?? "Belum dihitung") : r0Status.label} />
       </div>
 
       <div className="dashboard-grid">
         <section className="panel">
-          <div className="panel-header"><div><h2 className="panel-title">Simulasi SIR · 30 hari</h2><p className="panel-subtitle">Proyeksi ilustratif berdasarkan parameter yang dimasukkan</p></div><span className={`r0-badge tone-${r0Status.tone}`}>R₀ {totals.r0 === null ? "—" : totals.r0.toFixed(2)}</span></div>
+          <div className="panel-header"><div><h2 className="panel-title">Simulasi SIR · 30 hari</h2><p className="panel-subtitle">Estimasi ilustratif, bukan peramalan resmi</p></div><span className={`r0-badge tone-${r0Status.tone}`}>R₀ {totals.r0 === null ? "—" : totals.r0.toFixed(2)}</span></div>
           <div className="chart-wrap">
-            {totals.population === 0 ? <div className="chart-empty">Isi jumlah populasi dan kasus untuk melihat simulasi.</div> : (
+            {!totals.sirApplicable ? <div className="chart-empty">{totals.sirReason ?? "Model SIR tidak berlaku untuk data ini."}</div> : (
               <SirLineChart
                 data={totals.sir}
                 anchor={sirAnchor}
@@ -198,12 +199,12 @@ export default function InvestigationDetailPage() {
                 gridColor="#e8ede8"
                 colors={{ susceptible: "#7193b6", infected: "#d1784b", removed: "#3e8f5f" }}
                 strokeWidths={{ susceptible: 2, infected: 2, removed: 2 }}
-                removedLabel="Pulih / dikeluarkan"
+                removedLabel="Removed (pulih/keluar)"
                 showGrid
               />
             )}
           </div>
-          <div className="chart-legend"><span><i className="legend-dot" style={{ background: "#7193b6" }} />Rentan</span><span><i className="legend-dot" style={{ background: "#d1784b" }} />Terinfeksi</span><span><i className="legend-dot" style={{ background: "#3e8f5f" }} />Pulih / dikeluarkan</span></div>
+          <div className="chart-legend"><span><i className="legend-dot" style={{ background: "#7193b6" }} />Rentan (S)</span><span><i className="legend-dot" style={{ background: "#d1784b" }} />Terinfeksi (I)</span><span><i className="legend-dot" style={{ background: "#3e8f5f" }} />Removed (R)</span></div>
         </section>
         <section className="panel">
           <div className="panel-header"><div><h2 className="panel-title">Akses laporan</h2><p className="panel-subtitle">Link read-only untuk dinas atau pemilik</p></div></div>
@@ -251,7 +252,7 @@ export default function InvestigationDetailPage() {
           <h3 style={{ margin: "21px 0 9px", fontSize: 11 }}>Populasi per spesies</h3>
           {(investigation.tables.populasi ?? []).length === 0 ? <p className="field-hint">Tidak ada data populasi.</p> : (
             <div className="data-table-wrap"><table className="data-table"><thead><tr><th>Spesies</th><th>Berisiko</th><th>Sakit</th><th>Mati</th><th>Dipotong</th><th>Sehat</th></tr></thead><tbody>
-              {(investigation.tables.populasi ?? []).map((row, index) => <tr key={index}><td>{row.spesies_lain || row.spesies || "—"}</td><td>{row.populasi_berisiko || "0"}</td><td>{row.jml_sakit || "0"}</td><td>{row.jml_mati || "0"}</td><td>{row.jml_dipotong_paksa || "0"}</td><td>{row.jml_sehat_saat_ini || "0"}</td></tr>)}
+              {(investigation.tables.populasi ?? []).map((row, index) => <tr key={index}><td>{row.spesies_lain || row.spesies || "—"}</td><td>{row.populasi_berisiko || "0"}</td><td>{row.jml_sakit || "0"}</td><td>{row.jml_mati || "0"}</td><td>{row.jml_dipotong_paksa || "0"}</td><td>{calculateHealthyPopulation(row)}</td></tr>)}
             </tbody></table></div>
           )}
           <h3 style={{ margin: "21px 0 9px", fontSize: 11 }}>Rekomendasi otomatis</h3>

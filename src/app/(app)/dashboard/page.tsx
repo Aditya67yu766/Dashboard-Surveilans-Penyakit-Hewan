@@ -7,6 +7,7 @@ import { useMemo } from "react";
 import { AnimatedNumber } from "@/components/animated-number";
 import { InvestigationList } from "@/components/investigation-list";
 import {
+  calculateHealthyPopulation,
   getEpidemiology,
   getNewCaseTrend,
   isZoonosisAlert,
@@ -43,7 +44,7 @@ export default function DashboardPage() {
     const rows = investigations.flatMap((item) => item.tables.populasi ?? []);
     const sum = (key: string) => rows.reduce((total, row) => total + (Number(row[key]) || 0), 0);
     return {
-      healthy: sum("jml_sehat_saat_ini"),
+      healthy: rows.reduce((total, row) => total + calculateHealthyPopulation(row), 0),
       sick: sum("jml_sakit"),
       dead: sum("jml_mati"),
       culled: sum("jml_dipotong_paksa"),

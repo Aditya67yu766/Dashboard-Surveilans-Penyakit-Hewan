@@ -6,7 +6,7 @@ import Image from "next/image";
 import { useParams } from "next/navigation";
 import { Activity, ArrowLeft, FileDown, ShieldAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { fieldSelectionValues, formatAttachmentSize, generateRecommendations, getEpidemiology, getSirAnchorDate, isImageAttachment, isZoonosisCase, parseAttachments, textListValues, type FieldValue, type FormRow, type Investigation } from "@/lib/investigations";
+import { calculateHealthyPopulation, fieldSelectionValues, formatAttachmentSize, formatPercent, generateRecommendations, getEpidemiology, getSirAnchorDate, isImageAttachment, isZoonosisCase, parseAttachments, textListValues, type FieldValue, type FormRow, type Investigation } from "@/lib/investigations";
 import { apiGetInvestigation } from "@/lib/api";
 import { useInvestigationsStore } from "@/lib/use-investigations";
 import { RecommendationLists } from "@/components/recommendation-lists";
@@ -111,15 +111,15 @@ export default function InvestigationReportPage() {
         <h3>1. Ringkasan eksekutif</h3>
         <p>Investigasi {value("jenis_investigasi")} dilakukan di {location || "lokasi yang belum dicantumkan"} dengan diagnosis kerja {value("diagnosis_kerja")} dan status kasus {value("status_kasus")}. Populasi berisiko {stats.population.toLocaleString("id-ID")}, sakit {stats.sick.toLocaleString("id-ID")}, dan mati {stats.dead.toLocaleString("id-ID")} ekor.</p>
         <div className="calculation-grid">
-          <ReportMetric label="Morbiditas" value={`${stats.morbidity.toFixed(2)}%`} />
-          <ReportMetric label="Mortalitas" value={`${stats.mortality.toFixed(2)}%`} />
-          <ReportMetric label="CFR" value={`${stats.cfr.toFixed(2)}%`} />
+          <ReportMetric label="Morbiditas" value={formatPercent(stats.morbidity)} />
+          <ReportMetric label="Mortalitas" value={formatPercent(stats.mortality)} />
+          <ReportMetric label="CFR" value={formatPercent(stats.cfr)} />
           <ReportMetric label="Estimasi R₀" value={stats.r0 === null ? "—" : stats.r0.toFixed(2)} />
         </div>
-        {stats.population > 0 && (
+        {stats.sir.length > 0 ? (
           <div className="report-chart">
             <h3>Proyeksi simulasi epidemiologi (SIR · 30 hari)</h3>
-            <p className="panel-subtitle">Proyeksi ilustratif berbasis parameter investigasi</p>
+            <p className="panel-subtitle">Estimasi ilustratif, bukan peramalan resmi</p>
             <div className="chart-wrap">
               <SirLineChart
                 data={stats.sir}
@@ -130,11 +130,13 @@ export default function InvestigationReportPage() {
                 gridColor="#e8ede8"
                 colors={{ susceptible: "#7193b6", infected: "#d1784b", removed: "#3e8f5f" }}
                 strokeWidths={{ susceptible: 2, infected: 2, removed: 2 }}
-                removedLabel="Pulih / dikeluarkan"
+                removedLabel="Removed (pulih/keluar)"
                 showGrid
               />
             </div>
           </div>
+        ) : (
+          <p className="panel-subtitle">{stats.sirReason ?? "Model SIR tidak berlaku untuk data ini."}</p>
         )}
 
         <h3>2. Latar belakang & identitas</h3>
@@ -160,7 +162,7 @@ export default function InvestigationReportPage() {
           ["Sumber pakan / air", `${value("sumber_pakan")} / ${value("sumber_air")}`],
         ]} />
         <h3>5. Populasi & distribusi kasus</h3>
-        <RowsTable rows={investigation.tables.populasi} columns={[
+        <RowsTable rows={(investigation.tables.populasi ?? []).map((row) => ({ ...row, jml_sehat_saat_ini: String(calculateHealthyPopulation(row)) }))} columns={[
           ["spesies_lain", "Spesies lain"], ["spesies", "Spesies"], ["populasi_berisiko", "Berisiko"],
           ["jml_sakit", "Sakit"], ["jml_mati", "Mati"], ["jml_dipotong_paksa", "Dipotong"], ["jml_sehat_saat_ini", "Sehat"],
         ]} />

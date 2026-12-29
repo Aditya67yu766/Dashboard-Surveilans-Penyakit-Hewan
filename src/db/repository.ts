@@ -62,7 +62,8 @@ function shareFrom(links: ReportLinkRow[]): ShareInfo {
 }
 
 const INVESTIGATIONS_CACHE_TAG = "investigations";
-const INVESTIGATIONS_CACHE_SECONDS = 60;
+// Cache lebih lama aman karena setiap simpan/hapus/link langsung menginvalidasi tag ini.
+const INVESTIGATIONS_CACHE_SECONDS = 300;
 
 function invalidateInvestigationsCache(): void {
   try {
@@ -114,9 +115,35 @@ function groupTables(rows: TableRow[]): Map<string, Record<string, FormRow[]>> {
 
 async function fetchInvestigationsList(): Promise<Investigation[]> {
   const [investigationRows, tableRows, linkRows] = await Promise.all([
-    db.select().from(investigations).orderBy(sql`${investigations.updatedAt} desc`),
+    // Lampiran base64 (lampiran_foto) tidak dibutuhkan daftar/dashboard; buang di
+    // sisi database agar payload JSONB besar tidak ikut terkirim lewat jaringan.
+    db
+      .select({
+        id: investigations.id,
+        formNumber: investigations.formNumber,
+        status: investigations.status,
+        fields: sql<Record<string, FieldValue>>`coalesce(${investigations.fields}, '{}'::jsonb) - 'lampiran_foto'`,
+        createdBy: investigations.createdBy,
+        createdAt: investigations.createdAt,
+        updatedAt: investigations.updatedAt,
+        validatedAt: investigations.validatedAt,
+      })
+      .from(investigations)
+      .orderBy(sql`${investigations.updatedAt} desc`),
     db.select().from(investigationTables),
-    db.select().from(reportLinks),
+    db
+      .select({
+        id: reportLinks.id,
+        investigationId: reportLinks.investigationId,
+        token: reportLinks.token,
+        expiresAt: reportLinks.expiresAt,
+        createdBy: reportLinks.createdBy,
+        createdAt: reportLinks.createdAt,
+        viewCount: reportLinks.viewCount,
+        lastViewedAt: reportLinks.lastViewedAt,
+        isRevoked: reportLinks.isRevoked,
+      })
+      .from(reportLinks),
   ]);
   const tablesByInvestigation = groupTables(tableRows);
   const linksByInvestigation = new Map<string, ReportLinkRow[]>();
@@ -127,7 +154,7 @@ async function fetchInvestigationsList(): Promise<Investigation[]> {
   }
   return investigationRows.map((row) =>
     rowToInvestigation(
-      row,
+      row as InvestigationRow,
       tablesByInvestigation.get(row.id) ?? {},
       shareFrom(linksByInvestigation.get(row.id) ?? []),
       { lean: true },
@@ -152,12 +179,13 @@ export function listInvestigations(): Promise<Investigation[]> {
 
 async function fetchInvestigation(id: string): Promise<Investigation | null> {
   if (!isUuid(id)) return null;
-  const [row] = await db.select().from(investigations).where(eq(investigations.id, id)).limit(1);
-  if (!row) return null;
-  const [tableRows, links] = await Promise.all([
+  const [investigationRows, tableRows, links] = await Promise.all([
+    db.select().from(investigations).where(eq(investigations.id, id)).limit(1),
     db.select().from(investigationTables).where(eq(investigationTables.investigationId, id)),
     db.select().from(reportLinks).where(eq(reportLinks.investigationId, id)),
   ]);
+  const row = investigationRows[0];
+  if (!row) return null;
   const tables: Record<string, FormRow[]> = {};
   for (const tableRow of tableRows) tables[tableRow.tableKey] = (tableRow.rows as FormRow[]) ?? [];
   return rowToInvestigation(row, tables, shareFrom(links));
@@ -172,6 +200,12 @@ const getCachedInvestigation = unstable_cache(
 export async function getInvestigation(id: string): Promise<Investigation | null> {
   if (!isUuid(id)) return null;
   return getCachedInvestigation(id);
+}
+
+/** Baca langsung dari database tanpa cache untuk halaman edit/lanjutkan draft. */
+export async function getInvestigationFresh(id: string): Promise<Investigation | null> {
+  if (!isUuid(id)) return null;
+  return fetchInvestigation(id);
 }
 
 export type UpsertInvestigationInput = {
@@ -241,8 +275,9 @@ export async function upsertInvestigation(input: UpsertInvestigationInput, idOve
   const validatedAt = parseDate(input.validatedAt, "validatedAt");
   const createdAt = parseDate(input.createdAt, "createdAt") ?? now;
 
+  let savedRow: InvestigationRow;
   try {
-    await db
+    const [row] = await db
       .insert(investigations)
       .values({
         id,
@@ -262,39 +297,59 @@ export async function upsertInvestigation(input: UpsertInvestigationInput, idOve
           updatedAt: now,
           validatedAt,
         },
-      });
+      })
+      .returning();
+    if (!row) throw new RepositoryError("Gagal menyimpan investigasi.", 500);
+    savedRow = row;
   } catch (error) {
+    if (error instanceof RepositoryError) throw error;
     if (isUniqueViolation(error)) throw new RepositoryError("nomorFormulir sudah digunakan investigasi lain.", 409);
     throw error;
   }
 
   // Ganti baris tabel: upsert baris baru, lalu hapus kunci tabel yang tidak lagi ada.
   const tableEntries = Object.entries(input.tables);
-  if (tableEntries.length > 0) {
-    await db
-      .insert(investigationTables)
-      .values(tableEntries.map(([tableKey, rows]) => ({ investigationId: id, tableKey, rows })))
-      .onConflictDoUpdate({
-        target: [investigationTables.investigationId, investigationTables.tableKey],
-        set: { rows: sql`excluded.rows` },
-      });
-  }
-  const keys = tableEntries.map(([tableKey]) => tableKey);
-  if (keys.length > 0) {
-    await db.execute(sql`
-      delete from investigation_tables
-      where investigation_id = ${id}
-        and table_key not in (${sql.join(keys.map((key) => sql`${key}`), sql`, `)})
-    `);
-  } else {
-    await db.delete(investigationTables).where(eq(investigationTables.investigationId, id));
-  }
+  const tables: Record<string, FormRow[]> = {};
+  for (const [tableKey, rows] of tableEntries) tables[tableKey] = rows;
 
-  const saved = await fetchInvestigation(id);
-  if (!saved) throw new RepositoryError("Gagal memuat ulang investigasi.", 500);
-  await recomputeCaseCalculations(saved);
+  const tableWrite = (async () => {
+    if (tableEntries.length > 0) {
+      await db
+        .insert(investigationTables)
+        .values(tableEntries.map(([tableKey, rows]) => ({ investigationId: id, tableKey, rows })))
+        .onConflictDoUpdate({
+          target: [investigationTables.investigationId, investigationTables.tableKey],
+          set: { rows: sql`excluded.rows` },
+        });
+    }
+    const keys = tableEntries.map(([tableKey]) => tableKey);
+    if (keys.length > 0) {
+      await db.execute(sql`
+        delete from investigation_tables
+        where investigation_id = ${id}
+          and table_key not in (${sql.join(keys.map((key) => sql`${key}`), sql`, `)})
+      `);
+    } else {
+      await db.delete(investigationTables).where(eq(investigationTables.investigationId, id));
+    }
+  })();
+
+  const linksPromise = db.select().from(reportLinks).where(eq(reportLinks.investigationId, id));
+  const calculationInput = rowToInvestigation(savedRow, tables, {
+    shareToken: undefined,
+    shareExpiresAt: undefined,
+    shareRevoked: true,
+    viewCount: 0,
+    shareLastViewedAt: undefined,
+  });
+
+  // Tulis tabel, baca link laporan, dan hitung ulang agregat secara paralel
+  // agar simpan hanya menunggu satu gelombang query ke database.
+  await Promise.all([tableWrite, linksPromise, recomputeCaseCalculations(calculationInput)]);
+  const links = await linksPromise;
+
   invalidateInvestigationsCache();
-  return saved;
+  return rowToInvestigation(savedRow, tables, shareFrom(links));
 }
 
 export async function deleteInvestigation(id: string): Promise<boolean> {
@@ -312,26 +367,31 @@ export async function createReportLink(investigationId: string): Promise<Investi
     throw new RepositoryError("Link laporan hanya dapat dibuat setelah laporan tervalidasi.", 409);
   }
   const token = randomBytes(24).toString("base64url").slice(0, 32);
-  await db.insert(reportLinks).values({
-    investigationId,
-    token,
-    expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-  });
+  const [created] = await db
+    .insert(reportLinks)
+    .values({
+      investigationId,
+      token,
+      expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+    })
+    .returning();
+  if (!created) throw new RepositoryError("Gagal membuat link laporan.", 500);
   invalidateInvestigationsCache();
-  const updated = await fetchInvestigation(investigationId);
-  if (!updated) throw new RepositoryError("Investigasi tidak ditemukan.", 404);
-  return updated;
+  // Link baru selalu menjadi link aktif terbaru, jadi tidak perlu memuat ulang seluruh data.
+  return { ...investigation, ...shareFrom([created]) };
 }
 
 export async function revokeReportLinks(investigationId: string): Promise<Investigation> {
   if (!isUuid(investigationId)) throw new RepositoryError("Investigasi tidak ditemukan.", 404);
   const investigation = await fetchInvestigation(investigationId);
   if (!investigation) throw new RepositoryError("Investigasi tidak ditemukan.", 404);
-  await db.update(reportLinks).set({ isRevoked: true }).where(eq(reportLinks.investigationId, investigationId));
+  const revoked = await db
+    .update(reportLinks)
+    .set({ isRevoked: true })
+    .where(eq(reportLinks.investigationId, investigationId))
+    .returning();
   invalidateInvestigationsCache();
-  const updated = await fetchInvestigation(investigationId);
-  if (!updated) throw new RepositoryError("Investigasi tidak ditemukan.", 404);
-  return updated;
+  return { ...investigation, ...shareFrom(revoked) };
 }
 
 export async function getPublicReport(token: string): Promise<Investigation | null> {
@@ -494,7 +554,7 @@ export async function listReportSends(limit = 30): Promise<ReportSendRecord[]> {
       errorMessage: reportSends.errorMessage,
       createdAt: reportSends.createdAt,
       formNumber: investigations.formNumber,
-      fields: investigations.fields,
+      fields: sql<Record<string, FieldValue> | null>`coalesce(${investigations.fields}, '{}'::jsonb) - 'lampiran_foto'`,
     })
     .from(reportSends)
     .leftJoin(investigations, eq(reportSends.investigationId, investigations.id))

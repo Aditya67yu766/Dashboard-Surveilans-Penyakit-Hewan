@@ -1,5 +1,6 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import {
+  calculateHealthyPopulation,
   fieldSelectionValues,
   formatAttachmentSize,
   formSections,
@@ -154,6 +155,10 @@ function formatNumber(value: number): string {
 
 function decimal(value: number): string {
   return value.toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function rateLabel(value: number | null): string {
+  return value === null ? "—" : `${decimal(value)}%`;
 }
 
 function prettyDate(value: string): string {
@@ -674,7 +679,7 @@ export async function buildReportPdf(investigation: Investigation): Promise<Uint
     const series: [string, number[], typeof C.white][] = [
       ["Rentan", stats.sir.map((point) => point.susceptible), C.seriesSusceptible],
       ["Terinfeksi", stats.sir.map((point) => point.infected), C.seriesInfected],
-      ["Pulih / dikeluarkan", stats.sir.map((point) => point.removed), C.seriesRemoved],
+      ["Removed (pulih/keluar)", stats.sir.map((point) => point.removed), C.seriesRemoved],
     ];
     const finiteValues = series.flatMap(([, values]) => values).filter((value) => Number.isFinite(value));
     const maxValue = Math.max(1, ...finiteValues);
@@ -884,12 +889,16 @@ export async function buildReportPdf(investigation: Investigation): Promise<Uint
   );
   y -= 10;
   metrics([
-    ["Morbiditas", `${decimal(stats.morbidity)}%`],
-    ["Mortalitas", `${decimal(stats.mortality)}%`],
-    ["CFR", `${decimal(stats.cfr)}%`],
+    ["Morbiditas", rateLabel(stats.morbidity)],
+    ["Mortalitas", rateLabel(stats.mortality)],
+    ["CFR", rateLabel(stats.cfr)],
     ["Estimasi R0", stats.r0 === null ? "—" : decimal(stats.r0)],
   ]);
-  if (stats.population > 0) chart();
+  if (stats.sir.length > 0) {
+    chart();
+  } else {
+    paragraph(stats.sirReason ?? "Model SIR tidak berlaku untuk data ini.");
+  }
 
   // ---------------- 2 ----------------
   sectionTitle("2. Latar belakang & identitas");
@@ -933,7 +942,10 @@ export async function buildReportPdf(investigation: Investigation): Promise<Uint
       ["jml_dipotong_paksa", "Dipotong"],
       ["jml_sehat_saat_ini", "Sehat"],
     ],
-    investigation.tables.populasi,
+    (investigation.tables.populasi ?? []).map((row) => ({
+      ...row,
+      jml_sehat_saat_ini: String(calculateHealthyPopulation(row)),
+    })),
   );
 
   // ---------------- 6 ----------------

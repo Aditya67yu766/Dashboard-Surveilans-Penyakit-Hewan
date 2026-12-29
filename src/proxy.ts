@@ -17,7 +17,9 @@ export default auth((request) => {
   if (pathname === "/") return NextResponse.redirect(new URL("/login", request.url));
 
   if (pathname === "/login") {
-    if (isLoggedIn && mustChangePassword) return NextResponse.redirect(new URL("/ganti-password", request.url));
+    if (isLoggedIn) {
+      return NextResponse.redirect(new URL(mustChangePassword ? "/ganti-password" : "/dashboard", request.url));
+    }
     return NextResponse.next();
   }
 

@@ -80,6 +80,7 @@ export type FieldDefinition = {
   fullWidth?: boolean;
   options?: string[];
   placeholder?: string;
+  hint?: string;
   addLabel?: string;
   min?: number;
   max?: number;
@@ -125,6 +126,7 @@ export type TableDefinition = {
     optionGroups?: TableOptionGroup[];
     optionsFrom?: "populationSpecies" | "animalIds";
     suggestionsFrom?: "species";
+    allowCustom?: boolean;
     showWhenRow?: { key: string; equals: string };
     computed?: boolean;
     min?: number;
@@ -237,6 +239,10 @@ export const formSections: FormSection[] = [
         options: options("tunggal", "klaster", "penelusuran", "tindak_lanjut_lab"),
       }),
       field("penyakit_dicurigai_awal", "Penyakit yang dicurigai", "text", { required: true, placeholder: "cth. Avian influenza, Newcastle, keracunan rodentisida" }),
+      field("kategori_penyebab", "Kategori penyebab", "select", {
+        options: options("Infeksius", "Non-infeksius", "Belum diketahui"),
+        hint: "R₀ dan Model SIR hanya dihitung bila penyebab berkategori Infeksius.",
+      }),
       field("ketua_tim_nama", "Ketua tim", "text", { required: true }),
       field("ketua_tim_instansi", "Instansi ketua tim", "text", { required: true }),
       field("ketua_tim_jabatan", "Jabatan ketua tim"),
@@ -264,8 +270,8 @@ export const formSections: FormSection[] = [
       field("kecamatan", "Kecamatan", "select", { required: true }),
       field("desa", "Desa", "select", { required: true }),
       field("alamat_lengkap", "Alamat lengkap", "textarea"),
-      field("koordinat_lat", "Latitude", "decimal", { min: -90, max: 90 }),
-      field("koordinat_lng", "Longitude", "decimal", { min: 90, max: 141 }),
+      field("koordinat_lat", "Latitude", "decimal", { min: -90, max: 90, hint: "Rentang -90 sampai 90 derajat." }),
+      field("koordinat_lng", "Longitude", "decimal", { min: -180, max: 180, hint: "Rentang -180 sampai 180 derajat." }),
       field("tipe_lokasi", "Tipe lokasi", "multiselect", {
         required: true,
         options: options("Kandang rakyat", "Peternakan komersial", "Penggembalaan", "Pasar hewan", "RPH/RPU", "Pengepul", "Konservasi", "Lain"),
@@ -327,12 +333,17 @@ export const formSections: FormSection[] = [
   {
     id: "D",
     title: "Populasi & kasus",
-    subtitle: "Jumlah ternak, kronologi, dan kalkulasi epidemiologi otomatis.",
+    subtitle: "Jumlah ternak, kronologi, kalkulasi epidemiologi otomatis, dan data kurva epidemik.",
     fields: [
-      field("tgl_hewan_pertama_sakit", "Tanggal hewan pertama sakit", "date", { required: true }),
+      field("tgl_hewan_pertama_sakit", "Tanggal hewan pertama sakit", "date", {
+        required: true,
+        hint: "Mengisi otomatis Tanggal sakit baris baru di Line listing dan menjadi acuan awal kurva epidemik.",
+      }),
       field("id_hewan_pertama_sakit", "ID hewan pertama sakit"),
       field("tgl_hewan_pertama_mati", "Tanggal hewan pertama mati", "date"),
-      field("tgl_kasus_terakhir", "Tanggal kasus terakhir", "date"),
+      field("tgl_kasus_terakhir", "Tanggal kasus terakhir", "date", {
+        hint: "Menjadi penanda akhir rentang kronologi kasus untuk kurva epidemik di menu Analitik.",
+      }),
       field("pola_penyebaran", "Pola penyebaran", "select", {
         required: true,
         options: options("satu_kandang", "antar_kandang", "antar_peternakan", "antar_desa"),
@@ -349,7 +360,15 @@ export const formSections: FormSection[] = [
           { key: "jml_sakit", label: "Sakit", type: "number" },
           { key: "jml_mati", label: "Mati", type: "number" },
           { key: "jml_dipotong_paksa", label: "Dipotong paksa", type: "number" },
-          { key: "jml_sehat_saat_ini", label: "Sehat saat ini", type: "number" },
+          { key: "jml_sehat_saat_ini", label: "Sehat saat ini", type: "number", computed: true },
+        ],
+      },
+      {
+        key: "kurva_epidemik",
+        title: "Kurva epidemik harian · jumlah kasus per tanggal mulai sakit",
+        columns: [
+          { key: "tanggal", label: "Tanggal mulai sakit (onset)", type: "date" },
+          { key: "jumlah_kasus", label: "Jumlah hewan sakit (kasus baru)", type: "number" },
         ],
       },
       {
@@ -414,6 +433,7 @@ export const formSections: FormSection[] = [
         key: "vaksinasi",
         title: "Riwayat vaksinasi",
         columns: [
+          { key: "spesies", label: "Spesies", type: "select", optionsFrom: "populationSpecies" },
           { key: "jenis_vaksin", label: "Jenis vaksin" },
           { key: "tgl_vaksinasi", label: "Tanggal", type: "date" },
           { key: "batch_produsen", label: "Batch / produsen" },
@@ -445,8 +465,8 @@ export const formSections: FormSection[] = [
         key: "pemeriksaan_fisik",
         title: "Hewan sampel",
         columns: [
-          { key: "id_hewan", label: "ID hewan", type: "select", optionsFrom: "animalIds" },
-          { key: "spesies_ras", label: "Spesies / ras", suggestionsFrom: "species" },
+          { key: "id_hewan", label: "ID hewan", type: "select", optionsFrom: "animalIds", allowCustom: true },
+          { key: "spesies_ras", label: "Spesies / ras", suggestionsFrom: "species", allowCustom: true },
           { key: "umur", label: "Umur", type: "number", min: 0 },
           { key: "satuan_umur", label: "Satuan umur", type: "select", options: options("tahun", "bulan") },
           { key: "jenis_kelamin", label: "Kelamin", type: "select", options: options("J", "B") },
@@ -513,8 +533,28 @@ export const formSections: FormSection[] = [
         title: "Daftar spesimen",
         columns: [
           { key: "kode_sampel", label: "Kode sampel" },
-          { key: "jenis_hewan", label: "Jenis hewan" },
-          { key: "jenis_spesimen", label: "Jenis spesimen" },
+          { key: "jenis_hewan", label: "Jenis hewan", type: "select", optionsFrom: "populationSpecies" },
+          { key: "jenis_spesimen", label: "Jenis spesimen", type: "select", options: options(
+            "Darah",
+            "Serum",
+            "Plasma",
+            "Swab nasofaring",
+            "Swab orofaring",
+            "Swab mukosa",
+            "Swab luka",
+            "Swab rektal",
+            "Swab genital",
+            "Feses",
+            "Urin",
+            "Kulit / kerokan kulit",
+            "Jaringan / organ",
+            "Susu",
+            "Semen",
+            "Cairan tubuh",
+            "Telur / embrio",
+            "Bangkai",
+            "Lainnya",
+          ) },
           { key: "jumlah", label: "Jumlah", type: "number" },
           { key: "media_pengawet", label: "Media / pengawet", type: "select", options: options(
             "Alkohol",
@@ -743,6 +783,8 @@ export const formSections: FormSection[] = [
       }),
       field("faktor_lain", "Faktor risiko lainnya", "textarea"),
       field("dugaan_sumber_penularan", "Dugaan sumber penularan", "textarea"),
+      field("jml_peternakan_sekitar", "Jumlah peternakan sekitar", "number", { min: 0 }),
+      field("radius_peternakan_km", "Radius peternakan sekitar (km)", "number", { min: 0, step: 0.1 }),
     ],
     tables: [
       {
@@ -776,7 +818,7 @@ export const formSections: FormSection[] = [
     fields: [
       field("zoonosis_terkait", "Kasus ini termasuk zoonosis?", "boolean"),
       field("zoonosis_kontak_orang", "Jumlah orang kontak", "number", { min: 0 }),
-      field("zoonosis_orang_bergejala", "Orang bergejala", "textarea"),
+      field("zoonosis_orang_bergejala", "Jumlah orang bergejala", "number", { min: 0 }),
       field("zoonosis_produk_dijual", "Produk hewan dijual?", "boolean"),
       field("zoonosis_produk_detail", "Rincian produk yang dijual", "textarea"),
       field("zoonosis_apd", "APD digunakan", "multiselect", { options: options("Sarung tangan", "Masker", "Sepatu boot", "Tidak ada") }),
@@ -980,9 +1022,11 @@ const fieldDefaults = (): Record<string, FieldValue> => {
     provinsi: "Lampung",
     tgl_laporan_diterima: todayInWib(),
     tgl_investigasi_mulai: todayInWib(),
-    contact_rate: 5,
-    prob_transmisi: 0.3,
-    infectious_period_hari: 7,
+    inkubasi_min_hari: PARAMETER_DEFAULTS.inkubasi_min_hari,
+    inkubasi_max_hari: PARAMETER_DEFAULTS.inkubasi_max_hari,
+    contact_rate: PARAMETER_DEFAULTS.contact_rate,
+    prob_transmisi: PARAMETER_DEFAULTS.prob_transmisi,
+    infectious_period_hari: PARAMETER_DEFAULTS.infectious_period_hari,
     status_kasus: "suspek",
     sumber_informasi: [],
     tipe_lokasi: [],
@@ -1095,7 +1139,134 @@ export function createInvestigation(): Investigation {
 // Lihat src/lib/api.ts dan src/db/repository.ts. Modul ini hanya berisi
 // skema formulir, validasi, dan kalkulasi epidemiologi murni (tanpa efek samping).
 
-export function getTotals(investigation: Investigation) {
+export const CATEGORY_INFEKSIUS = "Infeksius";
+
+export const PARAMETER_DEFAULTS = {
+  inkubasi_min_hari: 1,
+  inkubasi_max_hari: 10,
+  infectious_period_hari: 7,
+  contact_rate: 5,
+  prob_transmisi: 0.3,
+} as const;
+
+export type ParameterKey = keyof typeof PARAMETER_DEFAULTS;
+
+export const PARAMETER_LABELS: Record<ParameterKey, string> = {
+  inkubasi_min_hari: "Inkubasi minimum",
+  inkubasi_max_hari: "Inkubasi maksimum",
+  infectious_period_hari: "Periode infeksius",
+  contact_rate: "Laju kontak per hewan / hari",
+  prob_transmisi: "Probabilitas transmisi",
+};
+
+export const DEFAULT_PARAMETER_NOTE = "nilai bawaan, belum diverifikasi";
+
+export type ParameterState = {
+  key: ParameterKey;
+  label: string;
+  value: number | null;
+  isDefault: boolean;
+  raw: string;
+  invalid: boolean;
+};
+
+export type EpidemiologyParameters = {
+  incubationMin: ParameterState;
+  incubationMax: ParameterState;
+  infectiousPeriod: ParameterState;
+  contactRate: ParameterState;
+  transmission: ParameterState;
+  /** Parameter inti R0/SIR (kontak, transmisi, periode infeksius) lengkap dan valid. */
+  valid: boolean;
+  usesDefault: boolean;
+  invalidKeys: ParameterKey[];
+};
+
+/**
+ * Mengambil parameter epidemiologi dari Lampiran & parameter. Isian kosong
+ * memakai nilai bawaan yang ditandai "nilai bawaan, belum diverifikasi";
+ * isian yang tidak valid tidak diganti diam-diam.
+ */
+export function resolveEpidemiologyParameters(fields: Record<string, FieldValue>): EpidemiologyParameters {
+  const build = (
+    key: ParameterKey,
+    rule: { min?: number; exclusiveMin?: number; max?: number },
+  ): ParameterState => {
+    const rawValue = fields[key];
+    const raw = rawValue === undefined || rawValue === null ? "" : String(rawValue).trim();
+    const fallback = PARAMETER_DEFAULTS[key];
+    if (!raw) {
+      return { key, label: PARAMETER_LABELS[key], value: fallback, isDefault: true, raw, invalid: false };
+    }
+    const numeric = Number(raw);
+    const invalid =
+      !Number.isFinite(numeric)
+      || (rule.min !== undefined && numeric < rule.min)
+      || (rule.exclusiveMin !== undefined && numeric <= rule.exclusiveMin)
+      || (rule.max !== undefined && numeric > rule.max);
+    return {
+      key,
+      label: PARAMETER_LABELS[key],
+      value: invalid ? null : numeric,
+      // Nilai yang sama dengan bawaan tetap ditandai belum diverifikasi.
+      isDefault: !invalid && numeric === fallback,
+      raw,
+      invalid,
+    };
+  };
+
+  const incubationMin = build("inkubasi_min_hari", { min: 0 });
+  const incubationMax = build("inkubasi_max_hari", { min: 0 });
+  const infectiousPeriod = build("infectious_period_hari", { exclusiveMin: 0 });
+  const contactRate = build("contact_rate", { min: 0 });
+  const transmission = build("prob_transmisi", { min: 0, max: 1 });
+  const states = [incubationMin, incubationMax, infectiousPeriod, contactRate, transmission];
+  const valid = !infectiousPeriod.invalid && !contactRate.invalid && !transmission.invalid
+    && infectiousPeriod.value !== null && contactRate.value !== null && transmission.value !== null;
+  return {
+    incubationMin,
+    incubationMax,
+    infectiousPeriod,
+    contactRate,
+    transmission,
+    valid,
+    usesDefault: states.some((state) => state.isDefault),
+    invalidKeys: states.filter((state) => state.invalid).map((state) => state.key),
+  };
+}
+
+export function getKategoriPenyebab(investigation: Investigation): string {
+  const value = investigation.fields.kategori_penyebab;
+  return typeof value === "string" ? value.trim() : "";
+}
+
+export function isInfectiousCause(investigation: Investigation): boolean {
+  return getKategoriPenyebab(investigation) === CATEGORY_INFEKSIUS;
+}
+
+const POPULATION_RATE_REASON = "Populasi berisiko kosong atau 0.";
+const SICK_RATE_REASON = "Belum ada hewan sakit.";
+
+function percentage(numerator: number, denominator: number): number | null {
+  if (!Number.isFinite(numerator) || !Number.isFinite(denominator) || denominator <= 0) return null;
+  return (numerator / denominator) * 100;
+}
+
+export type InvestigationTotals = {
+  population: number;
+  sick: number;
+  dead: number;
+  culled: number;
+  healthy: number;
+  morbidity: number | null;
+  morbidityReason: string | null;
+  mortality: number | null;
+  mortalityReason: string | null;
+  cfr: number | null;
+  cfrReason: string | null;
+};
+
+export function getTotals(investigation: Investigation): InvestigationTotals {
   const rows = investigation.tables.populasi ?? [];
   const totals = rows.reduce(
     (result, row) => ({
@@ -1103,16 +1274,21 @@ export function getTotals(investigation: Investigation) {
       sick: result.sick + safeCount(row.jml_sakit),
       dead: result.dead + safeCount(row.jml_mati),
       culled: result.culled + safeCount(row.jml_dipotong_paksa),
-      healthy: result.healthy + safeCount(row.jml_sehat_saat_ini),
+      healthy: result.healthy + calculateHealthyPopulation(row),
     }),
     { population: 0, sick: 0, dead: 0, culled: 0, healthy: 0 },
   );
-  const rate = (numerator: number, denominator: number) => Number.isFinite(numerator) && Number.isFinite(denominator) && denominator > 0 ? (numerator / denominator) * 100 : 0;
+  const morbidity = percentage(totals.sick, totals.population);
+  const mortality = percentage(totals.dead, totals.population);
+  const cfr = percentage(totals.dead, totals.sick);
   return {
     ...totals,
-    morbidity: rate(totals.sick, totals.population),
-    mortality: rate(totals.dead, totals.population),
-    cfr: rate(totals.dead, totals.sick),
+    morbidity,
+    morbidityReason: morbidity === null ? POPULATION_RATE_REASON : null,
+    mortality,
+    mortalityReason: mortality === null ? POPULATION_RATE_REASON : null,
+    cfr,
+    cfrReason: cfr === null ? SICK_RATE_REASON : null,
   };
 }
 
@@ -1131,36 +1307,106 @@ function round1(value: number): number {
   return Number.isFinite(value) ? Number(value.toFixed(1)) : 0;
 }
 
+export function calculateHealthyPopulation(row: FormRow): number {
+  return Math.max(
+    0,
+    safeCount(row.populasi_berisiko)
+      - safeCount(row.jml_sakit)
+      - safeCount(row.jml_mati)
+      - safeCount(row.jml_dipotong_paksa),
+  );
+}
+
 export function getHealthyPopulation(investigation: Investigation): number {
   return (investigation.tables.populasi ?? []).reduce(
-    (sum, row) => sum + safeCount(row.jml_sehat_saat_ini),
+    (sum, row) => sum + calculateHealthyPopulation(row),
     0,
   );
 }
 
-// Cakupan vaksinasi = jumlah hewan divaksinasi ÷ total hewan sehat (Bagian D) × 100.
-export function calculateVaccinationCoverage(vaccinated: unknown, healthyPopulation: number): number | null {
+/**
+ * Cakupan vaksinasi = jumlah hewan divaksin ÷ populasi berisiko spesies yang
+ * sama × 100. Penyebut 0 menghasilkan null (ditampilkan "—").
+ */
+export function calculateVaccinationCoverage(vaccinated: unknown, speciesPopulation: number): number | null {
+  if (vaccinated === "" || vaccinated === undefined || vaccinated === null) return null;
   const count = Number(vaccinated);
-  if (!Number.isFinite(count) || count <= 0 || healthyPopulation <= 0) return null;
-  return (count / healthyPopulation) * 100;
+  if (!Number.isFinite(count) || count < 0 || !Number.isFinite(speciesPopulation) || speciesPopulation <= 0) return null;
+  return (count / speciesPopulation) * 100;
 }
 
 export function formatCoverage(value: number | null): string {
-  if (value === null) return "";
+  if (value === null || !Number.isFinite(value)) return "";
   return String(Math.round(value * 10) / 10);
+}
+
+export type SpeciesIdentity = { raw: string; key: string; display: string };
+
+function speciesIdentity(row: FormRow): SpeciesIdentity {
+  const raw = String(row.spesies ?? "").trim();
+  const other = String(row.spesies_lain ?? "").trim();
+  const display = other || (raw === "lain" ? "Lain" : raw) || "Belum dipilih";
+  return { raw: raw.toLowerCase(), key: display.toLowerCase(), display };
+}
+
+function populationRowsForCoverage(investigation: Investigation) {
+  return (investigation.tables.populasi ?? []).map((row, index) => ({
+    index,
+    identity: speciesIdentity(row),
+    population: safeCount(row.populasi_berisiko),
+  }));
+}
+
+function resolveVaccinationPopulation(investigation: Investigation, speciesValue: unknown): number | null {
+  const rows = populationRowsForCoverage(investigation);
+  const value = String(speciesValue ?? "").trim().toLowerCase();
+  if (!value) {
+    return rows.length === 1 ? rows[0].population : null;
+  }
+  if (rows.length === 1 && rows[0].identity.raw === "lain") {
+    return rows[0].population;
+  }
+  const matched = rows.find((row) => row.identity.raw === value || row.identity.key === value);
+  return matched ? matched.population : null;
+}
+
+export function getVaccinationRowCoverage(investigation: Investigation, row: FormRow): number | null {
+  const speciesValue = row.spesies;
+  const hasSpecies = String(speciesValue ?? "").trim() !== "";
+  if (!hasSpecies) {
+    const rows = populationRowsForCoverage(investigation);
+    if (rows.length !== 1) return null;
+  }
+  const population = resolveVaccinationPopulation(investigation, speciesValue);
+  if (population === null) return null;
+  return calculateVaccinationCoverage(row.jml_hewan, population);
 }
 
 export function syncVaccinationCoverage(investigation: Investigation): Investigation {
   const rows = investigation.tables.vaksinasi;
   if (!rows) return investigation;
-  const healthy = getHealthyPopulation(investigation);
   return {
     ...investigation,
     tables: {
       ...investigation.tables,
       vaksinasi: rows.map((row) => ({
         ...row,
-        cakupan_pct: formatCoverage(calculateVaccinationCoverage(row.jml_hewan, healthy)),
+        cakupan_pct: formatCoverage(getVaccinationRowCoverage(investigation, row)),
+      })),
+    },
+  };
+}
+
+export function syncPopulationHealthy(investigation: Investigation): Investigation {
+  const rows = investigation.tables.populasi;
+  if (!rows || rows.length === 0) return investigation;
+  return {
+    ...investigation,
+    tables: {
+      ...investigation.tables,
+      populasi: rows.map((row) => ({
+        ...row,
+        jml_sehat_saat_ini: String(calculateHealthyPopulation(row)),
       })),
     },
   };
@@ -1180,6 +1426,19 @@ export function syncLineListingDate(
     if (current === nextDate) return row;
     changed = true;
     return { ...row, [column]: nextDate };
+  });
+  return changed ? updated : rows;
+}
+
+export function syncLineListingVillage(rows: FormRow[], previousVillage: string, nextVillage: string): FormRow[] {
+  if (previousVillage === nextVillage) return rows;
+  let changed = false;
+  const updated = rows.map((row) => {
+    const current = row.desa_kasus ?? "";
+    if (current !== "" && current !== previousVillage) return row;
+    if (current === nextVillage) return row;
+    changed = true;
+    return { ...row, desa_kasus: nextVillage };
   });
   return changed ? updated : rows;
 }
@@ -1287,71 +1546,454 @@ export function getPopulationSpecies(investigation: Investigation): string[] {
   return result;
 }
 
-export function getSpeciesCalculations(investigation: Investigation) {
-  const rate = (numerator: number, denominator: number) => Number.isFinite(numerator) && Number.isFinite(denominator) && denominator > 0 ? (numerator / denominator) * 100 : 0;
-  return (investigation.tables.populasi ?? []).map((row) => {
+export type SpeciesCalculation = {
+  species: string;
+  population: number;
+  sick: number;
+  dead: number;
+  culled: number;
+  healthy: number;
+  morbidity: number | null;
+  morbidityReason: string | null;
+  mortality: number | null;
+  mortalityReason: string | null;
+  cfr: number | null;
+  cfrReason: string | null;
+  vaccinated: number | null;
+  vaccinationCoverage: number | null;
+  vaccinationReason: string | null;
+  vaccinationExcess: boolean;
+};
+
+export type SpeciesTotal = Omit<SpeciesCalculation, "species"> & { species: "Total" };
+
+export type SpeciesTable = {
+  rows: SpeciesCalculation[];
+  total: SpeciesTotal;
+};
+
+function vaccinationRecordForSpecies(
+  identity: SpeciesIdentity,
+  allRows: FormRow[],
+  singlePopulation: boolean,
+): { vaccinated: number | null; reason: string | null } {
+  const matched = allRows.filter((row) => {
+    const value = String(row.spesies ?? "").trim().toLowerCase();
+    if (!value) return singlePopulation;
+    return value === identity.raw || value === identity.key;
+  });
+  if (matched.length === 0) {
+    return { vaccinated: null, reason: "Belum ada data vaksinasi untuk spesies ini." };
+  }
+  const vaccinated = matched.reduce((sum, row) => sum + safeCount(row.jml_hewan), 0);
+  return { vaccinated, reason: null };
+}
+
+export function getSpeciesTable(investigation: Investigation): SpeciesTable {
+  const populationRows = investigation.tables.populasi ?? [];
+  const vaccinationRows = investigation.tables.vaksinasi ?? [];
+  const singlePopulation = populationRows.length === 1;
+  let totalVaccinated: number | null = null;
+  const rows: SpeciesCalculation[] = populationRows.map((row) => {
+    const identity = speciesIdentity(row);
     const population = safeCount(row.populasi_berisiko);
     const sick = safeCount(row.jml_sakit);
     const dead = safeCount(row.jml_mati);
+    const culled = safeCount(row.jml_dipotong_paksa);
+    const healthy = calculateHealthyPopulation(row);
+    const morbidity = percentage(sick, population);
+    const mortality = percentage(dead, population);
+    const cfr = percentage(dead, sick);
+    const record = vaccinationRecordForSpecies(identity, vaccinationRows, singlePopulation);
+    const vaccinationCoverage = record.vaccinated === null
+      ? null
+      : calculateVaccinationCoverage(record.vaccinated, population);
+    let vaccinationReason: string | null = null;
+    if (record.reason) vaccinationReason = record.reason;
+    else if (vaccinationCoverage === null) vaccinationReason = population <= 0 ? "Populasi berisiko spesies ini kosong atau 0." : "Jumlah hewan divaksin belum diisi.";
+    if (record.vaccinated !== null) {
+      totalVaccinated = (totalVaccinated ?? 0) + record.vaccinated;
+    }
     return {
-      species: row.spesies_lain || row.spesies || "Belum dipilih",
+      species: identity.display,
       population,
       sick,
       dead,
-      morbidity: rate(sick, population),
-      mortality: rate(dead, population),
-      cfr: rate(dead, sick),
+      culled,
+      healthy,
+      morbidity,
+      morbidityReason: morbidity === null ? POPULATION_RATE_REASON : null,
+      mortality,
+      mortalityReason: mortality === null ? POPULATION_RATE_REASON : null,
+      cfr,
+      cfrReason: cfr === null ? SICK_RATE_REASON : null,
+      vaccinated: record.vaccinated,
+      vaccinationCoverage,
+      vaccinationReason,
+      vaccinationExcess: vaccinationCoverage !== null && vaccinationCoverage > 100,
     };
   });
+
+  const total = rows.reduce(
+    (sum, row) => ({
+      species: "Total" as const,
+      population: sum.population + row.population,
+      sick: sum.sick + row.sick,
+      dead: sum.dead + row.dead,
+      culled: sum.culled + row.culled,
+      healthy: sum.healthy + row.healthy,
+      vaccinated: sum.vaccinated === null && row.vaccinated === null ? null : (sum.vaccinated ?? 0) + (row.vaccinated ?? 0),
+    }),
+    {
+      species: "Total" as const,
+      population: 0,
+      sick: 0,
+      dead: 0,
+      culled: 0,
+      healthy: 0,
+      vaccinated: null as number | null,
+    },
+  );
+  const totalMorbidity = percentage(total.sick, total.population);
+  const totalMortality = percentage(total.dead, total.population);
+  const totalCfr = percentage(total.dead, total.sick);
+  const totalCoverage = totalVaccinated === null ? null : calculateVaccinationCoverage(totalVaccinated, total.population);
+  const totalVaccinationReason = totalVaccinated === null
+    ? "Belum ada data vaksinasi."
+    : totalCoverage === null
+      ? POPULATION_RATE_REASON
+      : null;
+  return {
+    rows,
+    total: {
+      ...total,
+      vaccinated: totalVaccinated,
+      morbidity: totalMorbidity,
+      morbidityReason: totalMorbidity === null ? POPULATION_RATE_REASON : null,
+      mortality: totalMortality,
+      mortalityReason: totalMortality === null ? POPULATION_RATE_REASON : null,
+      cfr: totalCfr,
+      cfrReason: totalCfr === null ? SICK_RATE_REASON : null,
+      vaccinationCoverage: totalCoverage,
+      vaccinationReason: totalVaccinationReason,
+      vaccinationExcess: totalCoverage !== null && totalCoverage > 100,
+    },
+  };
 }
 
-export function getEpidemiology(investigation: Investigation, horizon = 30) {
+export function getSpeciesCalculations(investigation: Investigation): SpeciesCalculation[] {
+  return getSpeciesTable(investigation).rows;
+}
+
+export type SirPoint = { day: number; susceptible: number; infected: number; removed: number };
+
+export type SirInitialState = {
+  N: number;
+  beta: number;
+  gamma: number;
+  I0: number;
+  R0awal: number;
+  S0: number;
+};
+
+export type Epidemiology = InvestigationTotals & {
+  r0: number | null;
+  r0Reason: string | null;
+  r0Applicable: boolean;
+  r0UsesDefault: boolean;
+  sir: SirPoint[];
+  sirApplicable: boolean;
+  sirReason: string | null;
+  peak: number;
+  peakDay: number;
+  params: EpidemiologyParameters;
+  initial: SirInitialState | null;
+};
+
+function countRecoveredFromLineListing(investigation: Investigation): number {
+  let recovered = 0;
+  for (const row of investigation.tables.line_listing ?? []) {
+    if (Object.values(row).every((value) => fieldText(value) === "")) continue;
+    if (fieldText(row.status).toLowerCase() === "sembuh") recovered += 1;
+  }
+  return recovered;
+}
+
+export type PopulationCompartments = {
+  population: number;
+  sick: number;
+  dead: number;
+  culled: number;
+  healthy: number;
+  recovered: number;
+  activeSick: number;
+  removed: number;
+  susceptible: number;
+};
+
+/**
+ * Ringkasan kompartemen dari tabel Populasi per spesies (Bagian D) sebagai
+ * pembanding kurva epidemik dan dasar tampilan SIR. Tabel populasi tidak
+ * menyimpan tanggal kejadian sehingga kurva harian tetap memerlukan tanggal
+ * sakit pada line listing; sembuh diambil dari baris line listing berstatus
+ * sembuh karena tabel populasi tidak memiliki kolom sembuh.
+ */
+export function getPopulationCompartments(investigation: Investigation): PopulationCompartments {
+  const total = getTotals(investigation);
+  const recovered = countRecoveredFromLineListing(investigation);
+  const removed = Math.max(0, total.dead + total.culled + recovered);
+  const activeSick = Math.max(0, total.sick - total.dead - total.culled - recovered);
+  const susceptible = Math.max(0, total.population - removed - activeSick);
+  return {
+    population: total.population,
+    sick: total.sick,
+    dead: total.dead,
+    culled: total.culled,
+    healthy: total.healthy,
+    recovered,
+    activeSick,
+    removed,
+    susceptible,
+  };
+}
+
+/**
+ * Estimasi R0 dan simulasi SIR 30 hari.
+ *
+ * R0 = laju kontak × probabilitas transmisi (desimal) × periode infeksius.
+ * Hanya dihitung untuk penyebab Infeksius dengan populasi tersedia dan
+ * parameter yang valid; parameter kosong memakai nilai bawaan yang ditandai.
+ * Model SIR memakai langkah harian Euler sederhana sesuai spesifikasi.
+ */
+export function getEpidemiology(investigation: Investigation, horizon = 30): Epidemiology {
   const total = getTotals(investigation);
   const days = Math.min(365, Math.max(1, Math.round(Number.isFinite(horizon) ? horizon : 30)));
-  const period = safeCount(investigation.fields.infectious_period_hari);
-  const contactRate = safeCount(investigation.fields.contact_rate);
-  const transmission = safeCount(investigation.fields.prob_transmisi);
-  const estimatedR0 = period > 0 ? contactRate * transmission * period : null;
-  const r0 = estimatedR0 !== null && Number.isFinite(estimatedR0) ? estimatedR0 : null;
-  const susceptible = Math.max(total.population - total.sick - total.dead - total.culled, 0);
-  const initialInfected = Math.min(total.sick, total.population);
-  const removed = Math.max(total.dead + total.culled, 0);
-  const beta = r0 !== null && period > 0 ? Math.min(r0 / period, 1e9) : 0;
-  const gamma = period > 0 ? 1 / period : 0;
-  let susceptibleNow = Math.max(susceptible, 0);
-  let infectedNow = initialInfected;
-  let removedNow = removed;
-  const sir: { day: number; susceptible: number; infected: number; removed: number }[] = [];
-  let peak = infectedNow;
+  const fields = investigation.fields;
+  const params = resolveEpidemiologyParameters(fields);
+  const category = getKategoriPenyebab(investigation);
+  const hasPopulation = total.population > 0;
+
+  let r0: number | null = null;
+  let r0Reason: string | null = null;
+  if (category !== CATEGORY_INFEKSIUS) {
+    r0Reason = category === "" || category === "Belum diketahui"
+      ? "Kategori penyebab belum diketahui; R₀ hanya dihitung untuk penyakit infeksius."
+      : "R₀ tidak berlaku untuk penyakit non-infeksius.";
+  } else if (!hasPopulation) {
+    r0Reason = "Populasi berisiko belum diisi.";
+  } else if (!params.valid) {
+    r0Reason = "Parameter penularan belum lengkap atau tidak valid.";
+  } else {
+    const estimate = (params.contactRate.value ?? 0) * (params.transmission.value ?? 0) * (params.infectiousPeriod.value ?? 0);
+    if (Number.isFinite(estimate)) r0 = estimate;
+    else r0Reason = "Estimasi R₀ tidak dapat dihitung dari parameter yang dimasukkan.";
+  }
+  const r0Applicable = category === CATEGORY_INFEKSIUS && hasPopulation && params.valid && r0 !== null;
+
+  let sirReason: string | null = null;
+  if (category !== CATEGORY_INFEKSIUS) {
+    sirReason = category === "" || category === "Belum diketahui"
+      ? "Model SIR tidak berlaku: kategori penyebab belum diketahui."
+      : "Model SIR tidak berlaku untuk penyebab non-infeksius.";
+  } else if (!hasPopulation) {
+    sirReason = "Model SIR memerlukan populasi berisiko.";
+  } else if (!params.valid) {
+    sirReason = "Model SIR memerlukan parameter penularan yang valid.";
+  }
+  const sirApplicable = sirReason === null && r0Applicable;
+
+  let initial: SirInitialState | null = null;
+  const sir: SirPoint[] = [];
+  let peak = 0;
   let peakDay = 0;
-  for (let day = 0; day < days; day += 1) {
-    sir.push({
-      day: day + 1,
-      susceptible: round1(susceptibleNow),
-      infected: round1(infectedNow),
-      removed: round1(removedNow),
-    });
-    if (infectedNow > peak) {
-      peak = infectedNow;
-      peakDay = day;
+
+  if (sirApplicable) {
+    const N = total.population;
+    const beta = (params.contactRate.value ?? 0) * (params.transmission.value ?? 0);
+    const gamma = 1 / (params.infectiousPeriod.value ?? 1);
+    const recovered = countRecoveredFromLineListing(investigation);
+    const removedInitial = Math.max(0, total.dead + total.culled + recovered);
+    const activeSick = Math.max(0, total.sick - total.dead - total.culled - recovered);
+    let I = Math.max(1, activeSick);
+    if (I > N) I = N;
+    const S0 = Math.max(0, N - I - removedInitial);
+    initial = { N, beta, gamma, I0: I, R0awal: removedInitial, S0 };
+    if (Number.isFinite(beta) && Number.isFinite(gamma) && Number.isFinite(S0)) {
+      let S = S0;
+      let R = removedInitial;
+      let peakRaw = -1;
+      for (let day = 1; day <= days; day += 1) {
+        const infeksiBaru = Math.min(S, (beta * S * I) / N);
+        const pulih = Math.min(I, gamma * I);
+        const nextS = Math.max(0, S - infeksiBaru);
+        const nextI = Math.max(0, I + infeksiBaru - pulih);
+        const nextR = R + pulih;
+        if (!Number.isFinite(nextS) || !Number.isFinite(nextI) || !Number.isFinite(nextR)) break;
+        S = nextS;
+        I = nextI;
+        R = nextR;
+        sir.push({
+          day,
+          susceptible: round1(S),
+          infected: round1(I),
+          removed: round1(R),
+        });
+        if (I > peakRaw) {
+          peakRaw = I;
+          peak = Math.round(I);
+          peakDay = day;
+        }
+      }
     }
-    const steps = 4;
-    const dt = 1 / steps;
-    for (let step = 0; step < steps; step += 1) {
-      const population = susceptibleNow + infectedNow + removedNow;
-      if (population <= 0) break;
-      const newInfections = beta * susceptibleNow * infectedNow / population * dt;
-      const recoveries = gamma * infectedNow * dt;
-      const nextSusceptible = Math.max(0, susceptibleNow - newInfections);
-      const nextInfected = Math.max(0, infectedNow + newInfections - recoveries);
-      const nextRemoved = removedNow + recoveries;
-      if (!Number.isFinite(nextSusceptible) || !Number.isFinite(nextInfected) || !Number.isFinite(nextRemoved)) break;
-      susceptibleNow = nextSusceptible;
-      infectedNow = nextInfected;
-      removedNow = nextRemoved;
+  } else {
+    sirReason ??= "Model SIR tidak dapat dihitung.";
+  }
+
+  return {
+    ...total,
+    r0,
+    r0Reason,
+    r0Applicable,
+    r0UsesDefault: params.usesDefault,
+    sir,
+    sirApplicable,
+    sirReason,
+    peak,
+    peakDay,
+    params,
+    initial,
+  };
+}
+
+export type InvestigationTime = {
+  firstSick: string | null;
+  lastCase: string | null;
+  lastCaseSource: "field" | "kurva_epidemik" | "line_listing" | null;
+  firstDead: string | null;
+  reported: string | null;
+  durationDays: number | null;
+  reportDelay: number | null;
+};
+
+/**
+ * Ringkasan waktu investigasi:
+ * - durasi = kasus terakhir − pertama sakit + 1 hari;
+ * - kasus terakhir memakai tanggal sakit terbaru di line listing bila kosong;
+ * - jeda lapor = tanggal laporan − pertama sakit (boleh negatif).
+ */
+export function getInvestigationTime(investigation: Investigation): InvestigationTime {
+  const fields = investigation.fields;
+  const firstSickDate = parseIsoDay(fieldText(fields.tgl_hewan_pertama_sakit));
+  const lastCaseField = parseIsoDay(fieldText(fields.tgl_kasus_terakhir));
+  let lastCaseDate = lastCaseField;
+  let lastCaseSource: InvestigationTime["lastCaseSource"] = lastCaseField ? "field" : null;
+  if (!lastCaseDate) {
+    let latest: Date | null = null;
+    let latestSource: InvestigationTime["lastCaseSource"] = null;
+    for (const row of investigation.tables.kurva_epidemik ?? []) {
+      if ((Number(row.jumlah_kasus) || 0) <= 0) continue;
+      const onset = parseIsoDay(fieldText(row.tanggal));
+      if (onset && (!latest || onset > latest)) {
+        latest = onset;
+        latestSource = "kurva_epidemik";
+      }
+    }
+    for (const row of investigation.tables.line_listing ?? []) {
+      if (fieldText(row.status).toLowerCase() === "sehat") continue;
+      const onset = parseIsoDay(fieldText(row.tgl_sakit));
+      if (onset && (!latest || onset > latest)) {
+        latest = onset;
+        latestSource = "line_listing";
+      }
+    }
+    if (latest) {
+      lastCaseDate = latest;
+      lastCaseSource = latestSource;
     }
   }
-  return { ...total, r0, sir, peak: Math.round(peak), peakDay };
+  const firstDeadDate = parseIsoDay(fieldText(fields.tgl_hewan_pertama_mati));
+  const reportedDate = parseIsoDay(fieldText(fields.tgl_laporan_diterima));
+  const durationDays = firstSickDate && lastCaseDate
+    ? Math.round((lastCaseDate.getTime() - firstSickDate.getTime()) / 86_400_000) + 1
+    : null;
+  const reportDelay = firstSickDate && reportedDate
+    ? Math.round((reportedDate.getTime() - firstSickDate.getTime()) / 86_400_000)
+    : null;
+  return {
+    firstSick: firstSickDate ? isoDay(firstSickDate) : null,
+    lastCase: lastCaseDate ? isoDay(lastCaseDate) : null,
+    lastCaseSource,
+    firstDead: firstDeadDate ? isoDay(firstDeadDate) : null,
+    reported: reportedDate ? isoDay(reportedDate) : null,
+    durationDays,
+    reportDelay,
+  };
+}
+
+export type VillageCase = { name: string; cases: number };
+
+/** Kasus per desa dari line listing; desa kasus baris kosong memakai desa Bagian B. */
+export function getCasesPerVillage(investigation: Investigation): VillageCase[] {
+  const fallback = fieldText(investigation.fields.desa).trim();
+  const counts = new Map<string, number>();
+  for (const row of investigation.tables.line_listing ?? []) {
+    if (Object.values(row).every((value) => fieldText(value) === "")) continue;
+    if (fieldText(row.status).toLowerCase() === "sehat") continue;
+    // Data lama dapat memakai desa_lokasi; kolom baru adalah desa_kasus.
+    const village = fieldText(row.desa_kasus).trim() || fieldText(row.desa_lokasi).trim() || fallback;
+    if (!village) continue;
+    counts.set(village, (counts.get(village) ?? 0) + 1);
+  }
+  return [...counts.entries()]
+    .map(([name, cases]) => ({ name, cases }))
+    .sort((a, b) => b.cases - a.cases || a.name.localeCompare(b.name));
+}
+
+export type LineListingSummary = {
+  totalRows: number;
+  caseRows: number;
+  healthyRows: number;
+  datedCases: number;
+  undatedCases: number;
+  byStatus: { sakit: number; mati: number; sembuh: number; sehat: number };
+  warnings: string[];
+};
+
+export function getLineListingSummary(investigation: Investigation): LineListingSummary {
+  const rows = (investigation.tables.line_listing ?? []).filter(
+    (row) => !Object.values(row).every((value) => fieldText(value) === ""),
+  );
+  const byStatus = { sakit: 0, mati: 0, sembuh: 0, sehat: 0 };
+  let caseRows = 0;
+  let datedCases = 0;
+  let undatedCases = 0;
+  for (const row of rows) {
+    const status = fieldText(row.status).toLowerCase();
+    if (status === "sakit") byStatus.sakit += 1;
+    else if (status === "mati") byStatus.mati += 1;
+    else if (status === "sembuh") byStatus.sembuh += 1;
+    else if (status === "sehat") byStatus.sehat += 1;
+    if (status === "sehat") continue;
+    caseRows += 1;
+    if (parseIsoDay(fieldText(row.tgl_sakit))) datedCases += 1;
+    else undatedCases += 1;
+  }
+  const totals = getTotals(investigation);
+  const warnings: string[] = [];
+  if (caseRows > 0 && caseRows !== totals.sick) {
+    warnings.push(
+      `Jumlah line listing (${caseRows.toLocaleString("id-ID")} hewan kasus) berbeda dengan total hewan sakit pada tabel populasi (${totals.sick.toLocaleString("id-ID")}). Data tidak diubah otomatis.`,
+    );
+  }
+  return {
+    totalRows: rows.length,
+    caseRows,
+    healthyRows: byStatus.sehat,
+    datedCases,
+    undatedCases,
+    byStatus,
+    warnings,
+  };
 }
 
 /**
@@ -1418,6 +2060,16 @@ export function getNewCaseTrend(investigations: Investigation[], windowDays = 14
 
   for (const investigation of investigations) {
     if (investigation.status === "archived") continue;
+    const aggregate: { onset: Date; cases: number }[] = [];
+    for (const row of investigation.tables.kurva_epidemik ?? []) {
+      const cases = Math.floor(Number(row.jumlah_kasus) || 0);
+      const onset = parseIsoDay(fieldText(row.tanggal));
+      if (onset && cases > 0) aggregate.push({ onset, cases });
+    }
+    if (aggregate.length > 0) {
+      for (const entry of aggregate) record(entry.onset, entry.cases);
+      continue;
+    }
     const datedCases: Date[] = [];
     for (const row of investigation.tables.line_listing ?? []) {
       if (fieldText(row.status).toLowerCase() === "sehat") continue;
@@ -1461,6 +2113,7 @@ export type ValidationIssue = {
   sectionIndex: number;
   fieldKey?: string;
   tableKey?: string;
+  severity?: "error" | "warning";
 };
 
 export function textListValues(value: FieldValue | undefined): string[] {
@@ -1493,6 +2146,9 @@ export function isFieldVisible(definition: FieldDefinition, fields: Record<strin
  * Menggabungkan pilihan multiselect dengan isian "Lainnya" bila opsi Lain dipilih,
  * mis. "Lain (Pasar tradisional)" untuk ditampilkan pada laporan dan ringkasan.
  */
+export const SAKIT_DEFINITION_NOTE =
+  "Sakit = jumlah kumulatif hewan yang pernah sakit, termasuk yang kemudian mati, dipotong paksa, atau sembuh.";
+
 export function fieldSelectionValues(
   fields: Record<string, FieldValue>,
   key: string,
@@ -1613,8 +2269,48 @@ export function validationFindings(investigation: Investigation): ValidationIssu
     if (row.spesies === "lain" && !row.spesies_lain?.trim()) findings.push(tableIssue("populasi", "Nama spesies lain wajib diisi."));
     if (sick > population) findings.push(tableIssue("populasi", "Jumlah sakit tidak boleh melebihi populasi berisiko."));
     if (dead > sick) findings.push(tableIssue("populasi", "Jumlah mati tidak boleh melebihi jumlah sakit."));
-    const total = sick + dead + (Number(row.jml_dipotong_paksa) || 0) + (Number(row.jml_sehat_saat_ini) || 0);
-    if (total > population) findings.push(tableIssue("populasi", "Total sakit, mati, dipotong, dan sehat tidak boleh melebihi populasi berisiko."));
+    const culled = Number(row.jml_dipotong_paksa) || 0;
+    if (dead + culled > population) {
+      findings.push(tableIssue("populasi", "Jumlah mati dan dipotong paksa tidak boleh melebihi populasi berisiko."));
+    }
+  }
+  for (const section of formSections) {
+    for (const table of section.tables ?? []) {
+      for (const column of table.columns) {
+        if (column.type !== "number") continue;
+        const hasNegative = (investigation.tables[table.key] ?? []).some((row) => {
+          const raw = row[column.key];
+          return raw !== "" && raw !== undefined && Number.isFinite(Number(raw)) && Number(raw) < 0;
+        });
+        if (hasNegative) {
+          findings.push(tableIssue(table.key, `${column.label} pada tabel ${table.title} tidak boleh negatif.`));
+        }
+      }
+    }
+  }
+  for (const row of investigation.tables.line_listing ?? []) {
+    const sickDate = parseIsoDay(fieldText(row.tgl_sakit));
+    const endDate = parseIsoDay(fieldText(row.tgl_mati_sembuh));
+    if (sickDate && endDate && endDate < sickDate) {
+      findings.push(tableIssue("line_listing", "Tanggal mati/sembuh pada line listing tidak boleh sebelum tanggal sakit."));
+    }
+  }
+  const curveDates = new Set<string>();
+  for (const row of investigation.tables.kurva_epidemik ?? []) {
+    const date = parseIsoDay(fieldText(row.tanggal));
+    if (!date) continue;
+    const key = fieldText(row.tanggal).slice(0, 10);
+    if (curveDates.has(key)) {
+      findings.push({
+        ...tableIssue("kurva_epidemik", "Tanggal mulai sakit pada tabel Kurva epidemik harian ganda; jumlah hewan digabung otomatis saat dihitung."),
+        severity: "warning",
+      });
+      break;
+    }
+    curveDates.add(key);
+  }
+  for (const warning of getLineListingSummary(investigation).warnings) {
+    findings.push({ ...tableIssue("line_listing", warning), severity: "warning" });
   }
   const receivedRaw = fields.tgl_laporan_diterima ? String(fields.tgl_laporan_diterima) : "";
   const investigationRaw = fields.tgl_investigasi_mulai ? String(fields.tgl_investigasi_mulai) : "";
@@ -1640,8 +2336,6 @@ export function validationFindings(investigation: Investigation): ValidationIssu
       if (isSkippedZoonosisField(section, definition.key)) continue;
       if (!isFieldVisible(definition, fields)) continue;
       if (definition.type !== "date" && definition.type !== "datetime-local") continue;
-      // Tanggal pemberitahuan ke iSIKHNAS boleh di masa depan karena dapat berupa rencana pelaporan.
-      if (definition.key === "tgl_pemberitahuan") continue;
       const value = fields[definition.key];
       if (value && new Date(String(value)).getTime() > today.getTime()) {
         findings.push({
@@ -1683,7 +2377,8 @@ export function validationIssues(investigation: Investigation): string[] {
   return validationFindings(investigation).map((finding) => finding.message);
 }
 
-export function formatPercent(value: number) {
+export function formatPercent(value: number | null | undefined) {
+  if (value === null || value === undefined || !Number.isFinite(value)) return "—";
   return `${new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 }).format(value)}%`;
 }
 

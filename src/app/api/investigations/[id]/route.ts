@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { deleteInvestigation, getInvestigation, RepositoryError, upsertInvestigation, type UpsertInvestigationInput } from "@/db/repository";
+import { deleteInvestigation, getInvestigationFresh, RepositoryError, upsertInvestigation, type UpsertInvestigationInput } from "@/db/repository";
 
 export const dynamic = "force-dynamic";
 // Simpan/validasi mengirim payload besar dan menulis banyak baris;
@@ -9,7 +9,7 @@ export const maxDuration = 60;
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const investigation = await getInvestigation(id);
+    const investigation = await getInvestigationFresh(id);
     if (!investigation) return NextResponse.json({ error: "Investigasi tidak ditemukan." }, { status: 404 });
     return NextResponse.json(investigation);
   } catch (error) {

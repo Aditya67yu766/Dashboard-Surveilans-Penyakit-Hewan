@@ -1,14 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowUpRight, ClipboardList, Eye, Search } from "lucide-react";
-import { useMemo, useState } from "react";
+import { AlertTriangle, ArrowUpRight, CheckCircle2, ClipboardList, Eye, Loader2, Search, Trash2, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import type { Investigation } from "@/lib/investigations";
-import { apiGetInvestigation } from "@/lib/api";
+import { apiDeleteInvestigation, apiGetInvestigation, notifyInvestigationsChanged } from "@/lib/api";
 import { formatWibDate, formatWibDateTime } from "@/lib/datetime";
 import { FormDetailSheet } from "@/components/form-detail-sheet";
 
 const statusNames = { draft: "Draft", validated: "Tervalidasi", archived: "Diarsipkan" };
+
+type DeletePhase = "confirm" | "loading" | "success" | "error";
+type DeleteModalState = { investigation: Investigation; phase: DeletePhase; message?: string } | null;
 
 export function InvestigationList({
   investigations,
@@ -20,6 +23,8 @@ export function InvestigationList({
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("semua");
   const [preview, setPreview] = useState<Investigation | null>(null);
+  const [deleteModal, setDeleteModal] = useState<DeleteModalState>(null);
+
   function openPreview(investigation: Investigation) {
     setPreview(investigation);
     // Daftar tidak memuat lampiran base64; ambil detail penuh saat pratinjau dibuka.
@@ -30,6 +35,38 @@ export function InvestigationList({
       })
       .catch(() => undefined);
   }
+
+  function openDeleteConfirmation(investigation: Investigation) {
+    setDeleteModal({ investigation, phase: "confirm" });
+  }
+
+  function closeDeleteModal() {
+    if (deleteModal?.phase === "loading") return;
+    setDeleteModal(null);
+  }
+
+  async function handleDeleteConfirm() {
+    if (!deleteModal || deleteModal.phase !== "confirm") return;
+    const inv = deleteModal.investigation;
+    setDeleteModal({ investigation: inv, phase: "loading" });
+    try {
+      await apiDeleteInvestigation(inv.id);
+      notifyInvestigationsChanged();
+      setDeleteModal({ investigation: inv, phase: "success", message: `Investigasi ${inv.nomorFormulir} berhasil dihapus.` });
+    } catch (err) {
+      setDeleteModal({
+        investigation: inv,
+        phase: "error",
+        message: err instanceof Error ? err.message : "Gagal menghapus investigasi. Silakan coba lagi.",
+      });
+    }
+  }
+
+  useEffect(() => {
+    if (deleteModal?.phase !== "success") return;
+    const timer = window.setTimeout(() => setDeleteModal(null), 1800);
+    return () => window.clearTimeout(timer);
+  }, [deleteModal?.phase]);
   const filtered = useMemo(() => {
     const normalized = query.trim().toLowerCase();
     return investigations
@@ -158,6 +195,14 @@ export function InvestigationList({
                     <td>
                       <div className="row-actions">
                         <button className="icon-button icon-eye" aria-label={`Lihat isian ${investigation.nomorFormulir}`} title="Lihat isian formulir" onClick={() => openPreview(investigation)}><Eye size={15} /></button>
+                        <button
+                          className="icon-button icon-trash"
+                          aria-label={`Hapus investigasi ${investigation.nomorFormulir}`}
+                          title="Hapus investigasi"
+                          onClick={() => openDeleteConfirmation(investigation)}
+                        >
+                          <Trash2 size={15} />
+                        </button>
                         <Link aria-label={`Buka ${investigation.nomorFormulir}`} className="icon-button" href={`/investigasi/${investigation.id}`}><ArrowUpRight size={16} /></Link>
                       </div>
                     </td>
@@ -170,6 +215,84 @@ export function InvestigationList({
       )}
     </div>
     {preview && <FormDetailSheet investigation={preview} open onClose={() => setPreview(null)} />}
+    {deleteModal && (
+      <div
+        className="delete-dialog-backdrop"
+        role="presentation"
+        onMouseDown={(event) => {
+          if (event.target === event.currentTarget) closeDeleteModal();
+        }}
+      >
+        <div className="delete-dialog" role="dialog" aria-modal="true" aria-labelledby="delete-dialog-title">
+          <button className="delete-dialog-close" onClick={closeDeleteModal} aria-label="Tutup" disabled={deleteModal.phase === "loading"}>
+            <X size={18} />
+          </button>
+
+          {deleteModal.phase === "confirm" && (
+            <>
+              <div className="delete-dialog-icon" aria-hidden="true">
+                <Trash2 size={22} />
+              </div>
+              <div className="delete-dialog-badge">Konfirmasi hapus</div>
+              <h3 id="delete-dialog-title">Hapus investigasi?</h3>
+              <p>
+                Data <strong>{deleteModal.investigation.nomorFormulir}</strong> akan dihapus permanen dari sistem dan tidak dapat dipulihkan.
+              </p>
+              <div className="delete-dialog-actions">
+                <button className="button button-secondary" onClick={closeDeleteModal}>Batal</button>
+                <button className="button button-danger" onClick={handleDeleteConfirm}>
+                  <Trash2 size={15} /> Ya, hapus
+                </button>
+              </div>
+            </>
+          )}
+
+          {deleteModal.phase === "loading" && (
+            <div className="delete-dialog-state" aria-live="polite">
+              <div className="delete-dialog-spinner" aria-hidden="true">
+                <Loader2 size={28} className="delete-dialog-spin" />
+              </div>
+              <h3 id="delete-dialog-title">Menghapus investigasi...</h3>
+              <p>Mohon tunggu, data <strong>{deleteModal.investigation.nomorFormulir}</strong> sedang diproses.</p>
+              <div className="delete-dialog-progress" aria-hidden="true">
+                <span className="delete-dialog-progress-bar" />
+              </div>
+            </div>
+          )}
+
+          {deleteModal.phase === "success" && (
+            <div className="delete-dialog-state" aria-live="polite">
+              <div className="delete-dialog-success-icon" aria-hidden="true">
+                <CheckCircle2 size={30} />
+              </div>
+              <div className="delete-dialog-badge is-success">Berhasil</div>
+              <h3 id="delete-dialog-title">Investigasi berhasil dihapus</h3>
+              <p>{deleteModal.message}</p>
+              <div className="delete-dialog-actions">
+                <button className="button button-primary" onClick={closeDeleteModal}>Tutup</button>
+              </div>
+            </div>
+          )}
+
+          {deleteModal.phase === "error" && (
+            <div className="delete-dialog-state" aria-live="polite">
+              <div className="delete-dialog-error-icon" aria-hidden="true">
+                <AlertTriangle size={28} />
+              </div>
+              <div className="delete-dialog-badge is-error">Gagal</div>
+              <h3 id="delete-dialog-title">Gagal menghapus investigasi</h3>
+              <p>{deleteModal.message}</p>
+              <div className="delete-dialog-actions">
+                <button className="button button-secondary" onClick={closeDeleteModal}>Tutup</button>
+                <button className="button button-danger" onClick={() => setDeleteModal({ investigation: deleteModal.investigation, phase: "confirm" })}>
+                  Coba lagi
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    )}
     </>
   );
 }

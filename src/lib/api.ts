@@ -43,7 +43,7 @@ export async function apiUpsertInvestigation(investigation: Investigation): Prom
 
 export async function apiDeleteInvestigation(id: string): Promise<void> {
   const response = await fetch(`/api/investigations/${encodeURIComponent(id)}`, { method: "DELETE" });
-  if (!response.ok && response.status !== 404) await parseJson(response);
+  if (!response.ok) await parseJson(response);
 }
 
 export async function apiCreateReportLink(id: string): Promise<Investigation> {

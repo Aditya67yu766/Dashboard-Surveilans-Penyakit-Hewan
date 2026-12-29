@@ -1,19 +1,27 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  calculateHealthyPopulation,
   createInvestigation,
   estimateExposureWindow,
   fieldSelectionValues,
   formSections,
+  formatPercent,
   generateRecommendations,
   getAnimalIds,
+  getCasesPerVillage,
   getEpidemiology,
   getIncubationPeriod,
+  getInvestigationTime,
+  getLineListingSummary,
   getNewCaseTrend,
+  getPopulationCompartments,
   getPopulationSpecies,
   getSpeciesCalculations,
+  getSpeciesTable,
   getSirAnchorDate,
   getTotals,
+  getVaccinationRowCoverage,
   groupedTableOptions,
   hasZoonosisDetails,
   isFieldVisible,
@@ -21,15 +29,19 @@ import {
   isZoonosisCase,
   nextUnusedAnimalId,
   normalizeLegacyDates,
+  resolveEpidemiologyParameters,
   syncAnimalIdTables,
   syncLineListingDate,
   syncLineListingFirstSickDate,
+  syncLineListingVillage,
+  syncPopulationHealthy,
   syncVaccinationCoverage,
   textListValues,
   validationFindings,
   validationIssues,
   type Investigation,
 } from "./investigations";
+import { buildEpidemicCurve } from "./epidemic-curve";
 
 function validInvestigation(): Investigation {
   const investigation = createInvestigation();
@@ -49,6 +61,7 @@ function validInvestigation(): Investigation {
     desa: "Desa Uji",
     pemilik_nama: "Pemilik Uji",
     tgl_hewan_pertama_sakit: "2026-01-01",
+    kategori_penyebab: "Infeksius",
   });
   investigation.tables.populasi = [{
     spesies: "sapi",
@@ -80,14 +93,105 @@ test("calculates epidemiology rates for each species row", () => {
   assert.equal(rows[0].cfr, 10);
 });
 
-test("returns zero rates for empty denominators without producing NaN", () => {
+test("derives healthy animals from population minus sick, dead, and culled", () => {
+  const investigation = validInvestigation();
+  investigation.tables.populasi = [{
+    spesies: "sapi",
+    spesies_lain: "",
+    populasi_berisiko: "100",
+    jml_sakit: "20",
+    jml_mati: "5",
+    jml_dipotong_paksa: "10",
+    jml_sehat_saat_ini: "999",
+  }];
+  assert.equal(calculateHealthyPopulation(investigation.tables.populasi[0]), 65);
+  assert.equal(getTotals(investigation).healthy, 65);
+  assert.equal(getSpeciesTable(investigation).rows[0].healthy, 65);
+  assert.equal(getSpeciesTable(investigation).total.healthy, 65);
+  assert.equal(syncPopulationHealthy(investigation).tables.populasi?.[0].jml_sehat_saat_ini, "65");
+
+  const empty = validInvestigation();
+  empty.tables.populasi = [{
+    spesies: "sapi",
+    spesies_lain: "",
+    populasi_berisiko: "",
+    jml_sakit: "",
+    jml_mati: "",
+    jml_dipotong_paksa: "",
+    jml_sehat_saat_ini: "",
+  }];
+  assert.equal(getTotals(empty).healthy, 0);
+  assert.equal(getSpeciesTable(empty).rows[0].healthy, 0);
+  assert.equal(syncPopulationHealthy(empty).tables.populasi?.[0].jml_sehat_saat_ini, "0");
+
+  const over = validInvestigation();
+  over.tables.populasi = [{
+    ...over.tables.populasi[0],
+    populasi_berisiko: "10",
+    jml_sakit: "8",
+    jml_mati: "5",
+    jml_dipotong_paksa: "2",
+  }];
+  assert.equal(getSpeciesTable(over).rows[0].healthy, 0);
+});
+
+test("returns null rates with a reason for empty denominators instead of 0%", () => {
   const investigation = validInvestigation();
   investigation.tables.populasi = [];
   const totals = getTotals(investigation);
-  assert.equal(totals.morbidity, 0);
-  assert.equal(totals.mortality, 0);
-  assert.equal(totals.cfr, 0);
-  assert.ok(Number.isFinite(totals.cfr));
+  assert.equal(totals.morbidity, null);
+  assert.equal(totals.mortality, null);
+  assert.equal(totals.cfr, null);
+  assert.ok(totals.morbidityReason);
+  assert.ok(totals.mortalityReason);
+  assert.ok(totals.cfrReason);
+  assert.equal(formatPercent(totals.morbidity), "—");
+
+  const noSick = validInvestigation();
+  noSick.tables.populasi[0].jml_sakit = "0";
+  noSick.tables.populasi[0].jml_mati = "0";
+  const noSickTotals = getTotals(noSick);
+  assert.equal(noSickTotals.morbidity, 0);
+  assert.equal(noSickTotals.cfr, null);
+  assert.equal(formatPercent(noSickTotals.cfr), "—");
+  assert.equal(formatPercent(noSickTotals.morbidity), "0%");
+});
+
+test("computes per-species rows, totals, and vaccination coverage by species population", () => {
+  const investigation = validInvestigation();
+  investigation.tables.populasi = [
+    { spesies: "sapi", spesies_lain: "", populasi_berisiko: "100", jml_sakit: "20", jml_mati: "5", jml_dipotong_paksa: "0", jml_sehat_saat_ini: "80" },
+    { spesies: "kambing", spesies_lain: "", populasi_berisiko: "50", jml_sakit: "5", jml_mati: "0", jml_dipotong_paksa: "0", jml_sehat_saat_ini: "45" },
+  ];
+  investigation.tables.vaksinasi = [
+    { spesies: "sapi", jenis_vaksin: "PMK", jml_hewan: "60" },
+  ];
+
+  const table = getSpeciesTable(investigation);
+  assert.equal(table.rows.length, 2);
+  assert.equal(table.rows[0].species, "sapi");
+  assert.equal(table.rows[0].morbidity, 20);
+  assert.equal(table.rows[0].mortality, 5);
+  assert.equal(table.rows[0].cfr, 25);
+  assert.equal(table.rows[0].vaccinationCoverage, 60);
+  assert.equal(table.rows[0].vaccinationExcess, false);
+  assert.equal(table.rows[1].species, "kambing");
+  assert.equal(table.rows[1].vaccinationCoverage, null);
+  assert.ok(table.rows[1].vaccinationReason);
+  assert.equal(table.total.population, 150);
+  assert.equal(table.total.sick, 25);
+  assert.equal(table.total.dead, 5);
+  assert.equal(table.total.morbidity, (25 / 150) * 100);
+  assert.equal(table.total.mortality, (5 / 150) * 100);
+  assert.equal(table.total.cfr, 20);
+
+  // Kambing tidak punya vaksinasi; baris tanpa spesies hanya cocok bila populasi tunggal.
+  const excess = validInvestigation();
+  excess.tables.vaksinasi = [{ spesies: "sapi", jenis_vaksin: "PMK", jml_hewan: "120" }];
+  const excessTable = getSpeciesTable(excess);
+  assert.equal(excessTable.rows[0].vaccinationCoverage, 120);
+  assert.equal(excessTable.rows[0].vaccinationExcess, true);
+  assert.equal(getVaccinationRowCoverage(excess, excess.tables.vaksinasi[0]), 120);
 });
 
 test("calculates R0 and produces a 30-point SIR projection", () => {
@@ -167,11 +271,219 @@ test("keeps SIR values finite when inputs are extreme or invalid", () => {
   investigation.tables.populasi[0].populasi_berisiko = "1e400";
   const stats = getEpidemiology(investigation, Number.POSITIVE_INFINITY);
   assert.equal(stats.r0, null);
+  assert.ok(stats.r0Reason);
   assert.equal(stats.population, 0);
-  assert.equal(stats.sir.length, 30);
+  assert.equal(stats.sirApplicable, false);
+  assert.equal(stats.sir.length, 0);
   assert.ok(stats.sir.every((point) => Number.isFinite(point.susceptible) && Number.isFinite(point.infected) && Number.isFinite(point.removed)));
-  assert.ok(Number.isFinite(stats.morbidity));
+  assert.equal(stats.morbidity, null);
   assert.ok(Number.isFinite(stats.peak));
+});
+
+test("disables R0 and SIR for non-infectious or unknown causes", () => {
+  for (const category of ["Non-infeksius", "Belum diketahui", ""]) {
+    const investigation = validInvestigation();
+    investigation.fields.kategori_penyebab = category;
+    const stats = getEpidemiology(investigation);
+    assert.equal(stats.r0, null);
+    assert.equal(stats.r0Applicable, false);
+    assert.equal(stats.sirApplicable, false);
+    assert.equal(stats.sir.length, 0);
+    assert.ok(stats.r0Reason);
+    assert.ok(stats.sirReason);
+  }
+
+  const nonInfectious = validInvestigation();
+  nonInfectious.fields.kategori_penyebab = "Non-infeksius";
+  const stats = getEpidemiology(nonInfectious);
+  assert.match(stats.sirReason ?? "", /tidak berlaku/i);
+});
+
+test("matches the prompt reference dataset for rates, R0, coverage, time, and SIR", () => {
+  const investigation = createInvestigation();
+  Object.assign(investigation.fields, {
+    tgl_hewan_pertama_sakit: "2026-12-16",
+    tgl_kasus_terakhir: "2026-12-21",
+    tgl_laporan_diterima: "2026-12-22",
+    kategori_penyebab: "Infeksius",
+    contact_rate: 5,
+    prob_transmisi: 0.3,
+    infectious_period_hari: 7,
+  });
+  investigation.tables.populasi = [
+    { spesies: "sapi", spesies_lain: "", populasi_berisiko: "100", jml_sakit: "20", jml_mati: "5", jml_dipotong_paksa: "0", jml_sehat_saat_ini: "80" },
+    { spesies: "kambing", spesies_lain: "", populasi_berisiko: "50", jml_sakit: "5", jml_mati: "0", jml_dipotong_paksa: "0", jml_sehat_saat_ini: "45" },
+  ];
+  investigation.tables.vaksinasi = [
+    { spesies: "sapi", jenis_vaksin: "PMK", jml_hewan: "60" },
+  ];
+  const series: [string, number][] = [
+    ["2026-12-16", 2],
+    ["2026-12-17", 9],
+    ["2026-12-18", 6],
+    ["2026-12-19", 4],
+    ["2026-12-20", 3],
+    ["2026-12-21", 1],
+  ];
+  let index = 0;
+  investigation.tables.line_listing = series.flatMap(([date, cases]) =>
+    Array.from({ length: cases }, () => {
+      index += 1;
+      return { id_hewan: `H-${index}`, spesies: "sapi", tgl_sakit: date, status: "sakit" };
+    }),
+  );
+
+  const stats = getEpidemiology(investigation);
+  assert.equal(stats.population, 150);
+  assert.equal(stats.sick, 25);
+  assert.equal(stats.dead, 5);
+  assert.ok(Math.abs((stats.morbidity ?? 0) - 16.6667) < 0.001);
+  assert.ok(Math.abs((stats.mortality ?? 0) - 3.3333) < 0.001);
+  assert.equal(stats.cfr, 20);
+  assert.ok(stats.morbidity !== null);
+  assert.equal(formatPercent(stats.morbidity), "16,67%");
+  assert.equal(formatPercent(stats.mortality), "3,33%");
+  assert.equal(formatPercent(stats.cfr), "20%");
+  assert.equal(stats.r0, 10.5);
+  assert.equal(stats.r0Applicable, true);
+  assert.equal(stats.r0UsesDefault, true);
+
+  const table = getSpeciesTable(investigation);
+  assert.equal(table.rows[0].vaccinationCoverage, 60);
+  assert.equal(formatPercent(table.rows[0].vaccinationCoverage), "60%");
+
+  const compartments = getPopulationCompartments(investigation);
+  assert.equal(compartments.population, 150);
+  assert.equal(compartments.sick, 25);
+  assert.equal(compartments.dead, 5);
+  assert.equal(compartments.culled, 0);
+  assert.equal(compartments.healthy, 120);
+  assert.equal(compartments.recovered, 0);
+  assert.equal(compartments.activeSick, 20);
+  assert.equal(compartments.removed, 5);
+  assert.equal(compartments.susceptible, 125);
+
+  const time = getInvestigationTime(investigation);
+  assert.equal(time.durationDays, 6);
+  assert.equal(time.reportDelay, 6);
+
+  const curve = buildEpidemicCurve(investigation);
+  assert.equal(curve.patternKey, "point_source");
+  assert.equal(curve.totalCases, 25);
+  assert.equal(curve.peakCases, 9);
+  assert.equal(curve.points.length, 6);
+  assert.deepEqual(curve.points.map((point) => point.cases), [2, 9, 6, 4, 3, 1]);
+
+  assert.equal(stats.sirApplicable, true);
+  assert.equal(stats.sir.length, 30);
+  assert.equal(stats.sir[0].day, 1);
+  assert.equal(stats.sir.at(-1)?.day, 30);
+  assert.ok(stats.initial);
+  assert.equal(stats.initial.N, 150);
+  assert.equal(stats.initial.beta, 1.5);
+  assert.ok(Math.abs(stats.initial.gamma - 1 / 7) < 1e-9);
+  assert.equal(stats.initial.I0, 20);
+  assert.equal(stats.initial.R0awal, 5);
+  assert.equal(stats.initial.S0, 125);
+  // Hari 1: infeksiBaru = min(125, 1.5 × 125 × 20 / 150) = 25; pulih = 20 / 7.
+  assert.equal(stats.sir[0].susceptible, 100);
+  assert.ok(Math.abs(stats.sir[0].removed - (5 + 20 / 7)) < 0.1);
+  assert.ok(stats.sir.every((point) => Number.isFinite(point.susceptible) && Number.isFinite(point.infected) && Number.isFinite(point.removed)));
+  assert.ok(stats.peakDay >= 1 && stats.peakDay <= 30);
+  assert.ok(stats.peak > 0);
+});
+
+test("uses line listing latest onset as the last case and signed reporting delay", () => {
+  const investigation = validInvestigation();
+  investigation.fields.tgl_hewan_pertama_sakit = "2026-01-10";
+  investigation.fields.tgl_kasus_terakhir = "";
+  investigation.fields.tgl_laporan_diterima = "2026-01-08";
+  investigation.tables.line_listing = [
+    { tgl_sakit: "2026-01-12", status: "sakit" },
+    { tgl_sakit: "2026-01-15", status: "mati" },
+    { tgl_sakit: "2026-01-20", status: "sehat" },
+  ];
+  const time = getInvestigationTime(investigation);
+  assert.equal(time.lastCase, "2026-01-15");
+  assert.equal(time.lastCaseSource, "line_listing");
+  assert.equal(time.durationDays, 6);
+  assert.equal(time.reportDelay, -2);
+});
+
+test("derives cases per village and warns on line listing count mismatch without changing data", () => {
+  const investigation = validInvestigation();
+  investigation.fields.desa = "Desa Induk";
+  investigation.tables.populasi = [{ spesies: "sapi", populasi_berisiko: "100", jml_sakit: "10" }];
+  investigation.tables.line_listing = [
+    { id_hewan: "A", status: "sakit", desa_kasus: "Desa A", tgl_sakit: "2026-01-02" },
+    { id_hewan: "B", status: "mati", desa_kasus: "Desa A", tgl_sakit: "2026-01-03" },
+    { id_hewan: "C", status: "sembuh", desa_kasus: "", tgl_sakit: "2026-01-04" },
+    { id_hewan: "D", status: "sakit", desa_lokasi: "Desa Lama", tgl_sakit: "2026-01-05" },
+    { id_hewan: "E", status: "sehat", desa_kasus: "Desa A", tgl_sakit: "2026-01-05" },
+  ];
+  assert.deepEqual(getCasesPerVillage(investigation), [
+    { name: "Desa A", cases: 2 },
+    { name: "Desa Induk", cases: 1 },
+    { name: "Desa Lama", cases: 1 },
+  ]);
+  const summary = getLineListingSummary(investigation);
+  assert.equal(summary.caseRows, 4);
+  assert.equal(summary.healthyRows, 1);
+  assert.equal(summary.warnings.length, 1);
+  assert.match(summary.warnings[0], /tidak diubah otomatis/i);
+  assert.equal(investigation.tables.line_listing.length, 5);
+
+  const synced = syncLineListingVillage(investigation.tables.line_listing, "Desa Induk", "Desa Baru");
+  assert.equal(synced[2].desa_kasus, "Desa Baru");
+  assert.equal(synced[0].desa_kasus, "Desa A");
+  assert.equal(synced[3].desa_kasus, "Desa Baru");
+
+  // Baris identik (5 kasus vs 10 sakit) memicu peringatan non-pemblokir.
+  const findings = validationFindings(investigation);
+  const warning = findings.find((finding) => finding.message.includes("berbeda dengan total hewan sakit"));
+  assert.ok(warning);
+  assert.equal(warning?.severity, "warning");
+});
+
+test("marks default parameters as unverified and flags invalid values", () => {
+  const investigation = validInvestigation();
+  const params = resolveEpidemiologyParameters(investigation.fields);
+  assert.equal(params.incubationMin.value, 1);
+  assert.equal(params.incubationMax.value, 10);
+  assert.equal(params.infectiousPeriod.value, 7);
+  assert.equal(params.contactRate.value, 5);
+  assert.equal(params.transmission.value, 0.3);
+  assert.equal(params.usesDefault, true);
+  assert.equal(params.incubationMin.isDefault, true);
+
+  investigation.fields.contact_rate = 12;
+  const changed = resolveEpidemiologyParameters(investigation.fields);
+  assert.equal(changed.usesDefault, true);
+  assert.equal(changed.contactRate.isDefault, false);
+  assert.equal(changed.contactRate.value, 12);
+
+  investigation.fields.prob_transmisi = 2;
+  const invalid = resolveEpidemiologyParameters(investigation.fields);
+  assert.equal(invalid.valid, false);
+  assert.equal(invalid.invalidKeys.includes("prob_transmisi"), true);
+});
+
+test("removes village column from the visible line listing table", () => {
+  const table = formSections.find((section) => section.id === "D")?.tables?.find((item) => item.key === "line_listing");
+  assert.ok(table);
+  assert.equal(table.columns.some((column) => column.key === "desa_kasus"), false);
+  assert.equal(table.columns.some((column) => column.key === "desa_lokasi"), false);
+  const population = formSections.find((section) => section.id === "D")?.tables?.find((item) => item.key === "populasi");
+  assert.ok(population?.columns.some((column) => column.key === "jml_sakit"));
+  const sectionA = formSections.find((section) => section.id === "A");
+  assert.deepEqual(sectionA?.fields.find((item) => item.key === "kategori_penyebab")?.options, ["Infeksius", "Non-infeksius", "Belum diketahui"]);
+  const sectionJ = formSections.find((section) => section.id === "J");
+  assert.ok(sectionJ?.fields.some((item) => item.key === "jml_peternakan_sekitar"));
+  assert.ok(sectionJ?.fields.some((item) => item.key === "radius_peternakan_km"));
+  const sectionK = formSections.find((section) => section.id === "K");
+  assert.equal(sectionK?.fields.find((item) => item.key === "zoonosis_orang_bergejala")?.type, "number");
+  const vaccination = formSections.find((section) => section.id === "E")?.tables?.find((item) => item.key === "vaksinasi");
+  assert.equal(vaccination?.columns.some((column) => column.key === "spesies"), true);
 });
 
 test("anchors SIR tooltip dates to the latest case date with fallbacks", () => {
@@ -393,7 +705,7 @@ test("points every date finding at the form section that needs fixing", () => {
   );
 
   assert.equal(find("D", "Tanggal kasus terakhir tidak boleh sebelum tanggal pertama sakit.")?.fieldKey, "tgl_kasus_terakhir");
-  assert.equal(find("M", "Tanggal pemberitahuan"), undefined);
+  assert.equal(find("M", "Tanggal pemberitahuan")?.fieldKey, "tgl_pemberitahuan");
   assert.equal(find("E", "Perkembangan kasus")?.tableKey, "timeline");
   assert.equal(find("E", "Riwayat vaksinasi")?.tableKey, "vaksinasi");
   assert.equal(find("M", "Rincian tindakan pengendalian")?.tableKey, "tindakan_detail");
@@ -424,6 +736,22 @@ test("uses normal shipping temperature instead of ambient", () => {
     ?.tables?.find((table) => table.key === "spesimen")
     ?.columns.find((column) => column.key === "suhu_kirim");
   assert.deepEqual(shippingTemp?.options, ["normal", "dingin_2_8C", "beku_min20C"]);
+
+  const animalType = formSections
+    .find((section) => section.id === "I")
+    ?.tables?.find((table) => table.key === "spesimen")
+    ?.columns.find((column) => column.key === "jenis_hewan");
+  assert.equal(animalType?.type, "select");
+  assert.equal(animalType?.optionsFrom, "populationSpecies");
+
+  const specimenType = formSections
+    .find((section) => section.id === "I")
+    ?.tables?.find((table) => table.key === "spesimen")
+    ?.columns.find((column) => column.key === "jenis_spesimen");
+  assert.equal(specimenType?.type, "select");
+  assert.ok(specimenType?.options?.includes("Swab mukosa"));
+  assert.ok(specimenType?.options?.includes("Darah"));
+  assert.ok(specimenType?.options?.includes("Serum"));
 
   const investigation = validInvestigation();
   investigation.tables.spesimen = [{ kode_sampel: "S-01", suhu_kirim: "ambient" }];
@@ -524,6 +852,22 @@ test("syncs line listing onset dates with the first sick date without overwritin
   assert.deepEqual(ended.map((row) => row.tgl_mati_sembuh), ["2026-01-14", "2026-01-15"]);
 });
 
+test("line listing rows still drive the curve when the aggregate table is empty", () => {
+  const investigation = createInvestigation();
+  investigation.tables.line_listing = [
+    { id_hewan: "H-001", tgl_sakit: "2026-12-16", status: "sakit" },
+    { id_hewan: "H-002", tgl_sakit: "2026-12-17", status: "sakit" },
+    { id_hewan: "H-003", tgl_sakit: "2026-12-17", status: "mati" },
+    { id_hewan: "H-004", tgl_sakit: "2026-12-18", status: "sembuh" },
+    { id_hewan: "H-005", tgl_sakit: "2026-12-18", status: "sehat" },
+  ];
+  const curve = buildEpidemicCurve(investigation);
+  assert.equal(curve.source, "line_listing");
+  assert.equal(curve.datedCases, 4);
+  assert.equal(curve.undatedCases, 0);
+  assert.equal(curve.excludedHealthy, 1);
+});
+
 test("adds animal ID, status, and destination columns to the case timeline", () => {
   const timeline = formSections.find((section) => section.id === "E")?.tables?.find((table) => table.key === "timeline");
   assert.ok(timeline);
@@ -553,6 +897,8 @@ test("adds animal ID, status, and destination columns to the case timeline", () 
   const physicalId = physical?.columns.find((column) => column.key === "id_hewan");
   assert.equal(physicalId?.type, "select");
   assert.equal(physicalId?.optionsFrom, "animalIds");
+  assert.equal(physicalId?.allowCustom, true);
+  assert.equal(physical?.columns.find((column) => column.key === "spesies_ras")?.allowCustom, true);
 });
 
 test("syncs animal ID rows into timeline and physical exam tables automatically", () => {
@@ -627,21 +973,42 @@ test("adds year/month units next to age in the section D line listing", () => {
   assert.deepEqual(unit?.options, ["tahun", "bulan"]);
 });
 
-test("computes vaccination coverage automatically from the healthy population", () => {
+test("computes vaccination coverage automatically from the same-species population at risk", () => {
   const investigation = validInvestigation();
   investigation.tables.vaksinasi = [
     { jenis_vaksin: "PMK", tgl_vaksinasi: "", batch_produsen: "", jml_hewan: "30", cakupan_pct: "999" },
     { jenis_vaksin: "Antraks", tgl_vaksinasi: "", batch_produsen: "", jml_hewan: "10", cakupan_pct: "" },
   ];
 
+  // Populasi tunggal (sapi 100); baris tanpa spesies memakai populasi satu-satunya.
   const synced = syncVaccinationCoverage(investigation);
-  assert.equal(synced.tables.vaksinasi[0].cakupan_pct, "40");
-  assert.equal(synced.tables.vaksinasi[1].cakupan_pct, "13.3");
+  assert.equal(synced.tables.vaksinasi[0].cakupan_pct, "30");
+  assert.equal(synced.tables.vaksinasi[1].cakupan_pct, "10");
   assert.equal(investigation.tables.vaksinasi[0].cakupan_pct, "999");
 
-  synced.tables.populasi = [{ ...synced.tables.populasi[0], jml_sehat_saat_ini: "0" }];
+  // Penyebut adalah populasi berisiko, bukan "Sehat saat ini".
+  synced.tables.populasi = [{ ...synced.tables.populasi[0], jml_sehat_saat_ini: "0", populasi_berisiko: "100" }];
   const withoutHealthy = syncVaccinationCoverage(synced);
-  assert.equal(withoutHealthy.tables.vaksinasi[0].cakupan_pct, "");
+  assert.equal(withoutHealthy.tables.vaksinasi[0].cakupan_pct, "30");
+
+  // Populasi 0 → cakupan kosong (ditampilkan "—").
+  withoutHealthy.tables.populasi = [{ ...synced.tables.populasi[0], populasi_berisiko: "0" }];
+  const zeroPopulation = syncVaccinationCoverage(withoutHealthy);
+  assert.equal(zeroPopulation.tables.vaksinasi[0].cakupan_pct, "");
+
+  // Banyak spesies: baris tanpa spesies tidak dapat ditentukan penyebutnya.
+  const multi = validInvestigation();
+  multi.tables.populasi = [
+    { spesies: "sapi", spesies_lain: "", populasi_berisiko: "100", jml_sakit: "20", jml_mati: "5", jml_dipotong_paksa: "0", jml_sehat_saat_ini: "80" },
+    { spesies: "kambing", spesies_lain: "", populasi_berisiko: "50", jml_sakit: "5", jml_mati: "0", jml_dipotong_paksa: "0", jml_sehat_saat_ini: "45" },
+  ];
+  multi.tables.vaksinasi = [
+    { jenis_vaksin: "PMK", jml_hewan: "60", cakupan_pct: "" },
+    { spesies: "sapi", jenis_vaksin: "PMK", jml_hewan: "60", cakupan_pct: "" },
+  ];
+  const multiSynced = syncVaccinationCoverage(multi);
+  assert.equal(multiSynced.tables.vaksinasi[0].cakupan_pct, "");
+  assert.equal(multiSynced.tables.vaksinasi[1].cakupan_pct, "60");
 });
 
 test("generates monitoring recommendations for a case marked as not a case", () => {

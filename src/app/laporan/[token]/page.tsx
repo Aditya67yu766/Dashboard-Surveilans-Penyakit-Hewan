@@ -6,7 +6,7 @@ import { useParams } from "next/navigation";
 import { Activity, FileDown, ShieldAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { apiGetPublicReport } from "@/lib/api";
-import { fieldSelectionValues, formatAttachmentSize, generateRecommendations, getEpidemiology, isImageAttachment, isZoonosisCase, parseAttachments, textListValues, type Investigation } from "@/lib/investigations";
+import { calculateHealthyPopulation, fieldSelectionValues, formatAttachmentSize, formatPercent, generateRecommendations, getEpidemiology, isImageAttachment, isZoonosisCase, parseAttachments, textListValues, type Investigation } from "@/lib/investigations";
 import { RecommendationLists } from "@/components/recommendation-lists";
 
 export default function PublicReportPage() {
@@ -92,9 +92,9 @@ export default function PublicReportPage() {
         <h3>1. Ringkasan eksekutif</h3>
         <p>Investigasi {fieldValue("jenis_investigasi")} dilakukan di {location || "lokasi yang belum dicantumkan"} dengan diagnosis kerja {fieldValue("diagnosis_kerja")}. Status kasus: {fieldValue("status_kasus")}. Tercatat {totals.population.toLocaleString("id-ID")} hewan berisiko, {totals.sick.toLocaleString("id-ID")} sakit, dan {totals.dead.toLocaleString("id-ID")} mati.</p>
         <div className="calculation-grid">
-          <div className="calculation-card"><span>Morbiditas</span><strong>{totals.morbidity.toFixed(2)}%</strong></div>
-          <div className="calculation-card"><span>Mortalitas</span><strong>{totals.mortality.toFixed(2)}%</strong></div>
-          <div className="calculation-card"><span>CFR</span><strong>{totals.cfr.toFixed(2)}%</strong></div>
+          <div className="calculation-card"><span>Morbiditas</span><strong>{formatPercent(totals.morbidity)}</strong></div>
+          <div className="calculation-card"><span>Mortalitas</span><strong>{formatPercent(totals.mortality)}</strong></div>
+          <div className="calculation-card"><span>CFR</span><strong>{formatPercent(totals.cfr)}</strong></div>
           <div className="calculation-card"><span>Estimasi R₀*</span><strong>{totals.r0 === null ? "—" : totals.r0.toFixed(2)}</strong></div>
         </div>
 
@@ -102,7 +102,7 @@ export default function PublicReportPage() {
         <p>Pelapor: {fieldValue("nama_pelapor")} ({fieldValue("kontak_pelapor")}). Pemilik: {fieldValue("pemilik_nama")} ({fieldValue("pemilik_kontak")}). Lokasi investigasi: {location}. Tipe lokasi: {fieldValue("tipe_lokasi")}.</p>
         <h3>3. Populasi & distribusi kasus</h3>
         <div className="data-table-wrap"><table className="data-table"><thead><tr><th>Spesies</th><th>Berisiko</th><th>Sakit</th><th>Mati</th><th>Dipotong</th><th>Sehat</th></tr></thead><tbody>
-          {(investigation.tables.populasi ?? []).map((row, index) => <tr key={index}><td>{row.spesies_lain || row.spesies || "—"}</td><td>{row.populasi_berisiko || "0"}</td><td>{row.jml_sakit || "0"}</td><td>{row.jml_mati || "0"}</td><td>{row.jml_dipotong_paksa || "0"}</td><td>{row.jml_sehat_saat_ini || "0"}</td></tr>)}
+          {(investigation.tables.populasi ?? []).map((row, index) => <tr key={index}><td>{row.spesies_lain || row.spesies || "—"}</td><td>{row.populasi_berisiko || "0"}</td><td>{row.jml_sakit || "0"}</td><td>{row.jml_mati || "0"}</td><td>{row.jml_dipotong_paksa || "0"}</td><td>{calculateHealthyPopulation(row)}</td></tr>)}
         </tbody></table></div>
         <h3>4. Kronologi, klinis & epidemiologi</h3>
         <p>Hewan pertama sakit: {fieldValue("tgl_hewan_pertama_sakit")}. Pola penyebaran: {fieldValue("pola_penyebaran")}. Tanda klinis: {fieldValue("tanda_klinis")}. Faktor risiko: {fieldValue("faktor_risiko")}. Dugaan sumber penularan: {fieldValue("dugaan_sumber_penularan")}.</p>

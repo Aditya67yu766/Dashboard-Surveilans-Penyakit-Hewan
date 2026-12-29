@@ -1,13 +1,10 @@
 "use client";
 
-import { signIn } from "next-auth/react";
-import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { Eye, EyeOff, LockKeyhole, Mail, ShieldCheck } from "lucide-react";
 
 export default function LoginPage() {
-  const router = useRouter();
   const [email, setEmail] = useState("bvetlampung@gmail.com");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -75,18 +72,51 @@ export default function LoginPage() {
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting) return;
     setError("");
     setSubmitting(true);
     try {
-      const result = await signIn("credentials", { email, password, redirect: false });
-      if (!result || result.error) {
-        setError("Email atau kata sandi tidak sesuai, atau akun sedang dikunci sementara.");
+      const csrfResponse = await fetch("/api/auth/csrf", { cache: "no-store", credentials: "same-origin" });
+      if (!csrfResponse.ok) throw new Error("csrf");
+      const csrfData: unknown = await csrfResponse.json();
+      const csrfToken = csrfData && typeof csrfData === "object" && "csrfToken" in csrfData && typeof csrfData.csrfToken === "string"
+        ? csrfData.csrfToken
+        : "";
+      if (!csrfToken) throw new Error("csrf");
+
+      const response = await fetch("/api/auth/callback/credentials", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "X-Auth-Return-Redirect": "1",
+        },
+        body: new URLSearchParams({
+          email: email.trim(),
+          password,
+          csrfToken,
+          callbackUrl: "/dashboard",
+        }),
+      });
+      if (response.status >= 500) {
+        setError("Server login sedang bermasalah. Coba beberapa saat lagi.");
         return;
       }
-      router.replace("/dashboard");
-      router.refresh();
+      const data: unknown = await response.json().catch(() => null);
+      const rawUrl = data && typeof data === "object" && "url" in data && typeof data.url === "string" ? data.url : "";
+      const redirectUrl = rawUrl ? new URL(rawUrl, window.location.origin) : null;
+      const authError = redirectUrl?.searchParams.get("error") ?? null;
+      if (!response.ok || !redirectUrl || authError) {
+        setError(authError && authError !== "CredentialsSignin"
+          ? "Login gagal karena kendala server. Coba beberapa saat lagi."
+          : "Email atau kata sandi tidak sesuai, atau akun sedang dikunci sementara.");
+        return;
+      }
+      // Navigasi penuh agar middleware dan server component membaca cookie sesi terbaru,
+      // sekaligus menghindari cache router klien yang bisa memantulkan kembali ke /login.
+      window.location.replace(redirectUrl.toString());
     } catch {
-      setError("Login belum dapat diproses. Periksa koneksi database dan coba lagi.");
+      setError("Login belum dapat diproses. Periksa koneksi lalu coba lagi.");
     } finally {
       setSubmitting(false);
     }
